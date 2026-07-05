@@ -7,7 +7,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.config import settings
 from app.db import init_db
-from app.routers import auth, people
+from app.routers import auth, people, tags
 
 
 @asynccontextmanager
@@ -32,6 +32,7 @@ app.mount("/uploads", StaticFiles(directory=settings.upload_dir), name="uploads"
 
 app.include_router(auth.router)
 app.include_router(people.router)
+app.include_router(tags.router)
 
 
 @app.get("/health")

@@ -75,3 +75,19 @@ class PersonOut(BaseModel):
     tag_ids: list[int]
     created_at: datetime
     updated_at: datetime
+
+
+class TagIn(BaseModel):
+    name: str
+    color: str = "#22d3ee"
+
+
+class TagUpdate(BaseModel):
+    name: str | None = None
+    color: str | None = None
+
+
+class TagOut(BaseModel):
+    id: int
+    name: str
+    color: str
