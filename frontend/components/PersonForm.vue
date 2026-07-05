@@ -1,39 +1,69 @@
 <template>
   <form class="glass form" @submit.prevent="save">
-    <h2>{{ initial ? "Редактировать" : "Новый человек" }}</h2>
-    <label>Имя<input v-model="name" class="input" required /></label>
-    <label>День рождения<input v-model="birthday" class="input" type="date" /></label>
-    <label>Заметки<textarea v-model="notes" class="input" rows="3" /></label>
+    <header class="head">
+      <span class="eyebrow">{{ initial ? "правка записи" : "новая запись" }}</span>
+      <h2>{{ initial ? "Редактировать" : "Новый человек" }}</h2>
+    </header>
 
-    <div class="contacts">
-      <div class="row-head"><span>Контакты</span><button type="button" class="mini" @click="addContact">+</button></div>
-      <div v-for="(c, i) in contacts" :key="i" class="crow">
-        <select v-model="c.type" class="input sel">
-          <option value="phone">phone</option>
-          <option value="email">email</option>
-          <option value="telegram">telegram</option>
-          <option value="instagram">instagram</option>
-          <option value="other">other</option>
-        </select>
-        <input v-model="c.value" class="input" placeholder="значение" />
-        <button type="button" class="mini" @click="contacts.splice(i, 1)">×</button>
+    <div class="body">
+      <!-- location status: coords when pinned, guidance when not -->
+      <div v-if="hasPin" class="loc pinned">
+        <span class="loc-ico" aria-hidden="true"></span>
+        <div class="loc-text">
+          <span v-if="placeLabel || initial?.place_label" class="loc-label">{{ placeLabel || initial?.place_label }}</span>
+          <span class="loc-coords mono">{{ lat.toFixed(4) }}, {{ lng.toFixed(4) }}</span>
+        </div>
       </div>
-    </div>
+      <div v-else class="loc need-pin">
+        Кликните по карте, чтобы поставить точку, — или найдите город через поиск сверху.
+      </div>
 
-    <div class="tags">
-      <span class="row-head">Теги</span>
-      <div class="chips">
-        <button
-          v-for="t in tags.tags" :key="t.id" type="button"
-          class="chip" :class="{ active: selectedTags.includes(t.id) }"
-          :style="{ borderColor: t.color, color: selectedTags.includes(t.id) ? '#0a0e14' : t.color, background: selectedTags.includes(t.id) ? t.color : 'transparent' }"
-          @click="toggleTag(t.id)"
-        >{{ t.name }}</button>
+      <label>Имя<input v-model="name" class="input" required placeholder="как зовут" /></label>
+      <label>День рождения<input v-model="birthday" class="input" type="date" /></label>
+      <label>Заметки<textarea v-model="notes" class="input" rows="3" placeholder="где познакомились, что важно помнить…" /></label>
+
+      <div class="section">
+        <div class="row-head">
+          <span class="eyebrow">Контакты</span>
+          <button type="button" class="mini" title="Добавить контакт" @click="addContact">+</button>
+        </div>
+        <p v-if="!contacts.length" class="hint">Телефон, телеграм, почта — добавьте, что есть.</p>
+        <div v-for="(c, i) in contacts" :key="i" class="crow">
+          <select v-model="c.type" class="input sel">
+            <option value="phone">phone</option>
+            <option value="email">email</option>
+            <option value="telegram">telegram</option>
+            <option value="instagram">instagram</option>
+            <option value="other">other</option>
+          </select>
+          <input v-model="c.value" class="input" placeholder="значение" />
+          <button type="button" class="mini" title="Убрать" @click="contacts.splice(i, 1)">×</button>
+        </div>
+      </div>
+
+      <div class="section">
+        <span class="eyebrow">Теги</span>
+        <p v-if="!tags.tags.length" class="hint">Тегов пока нет — они появятся здесь.</p>
+        <div v-else class="chips">
+          <button
+            v-for="t in tags.tags" :key="t.id" type="button"
+            class="chip"
+            :style="selectedTags.includes(t.id)
+              ? { background: t.color, color: '#06232b', borderColor: t.color, boxShadow: `0 0 10px ${t.color}55`, fontWeight: 600 }
+              : { borderColor: `${t.color}66`, color: t.color }"
+            @click="toggleTag(t.id)"
+          >{{ t.name }}</button>
+        </div>
       </div>
     </div>
 
     <div class="actions">
-      <button class="neon-btn" type="submit">Сохранить</button>
+      <button
+        class="neon-btn primary"
+        type="submit"
+        :disabled="!hasPin"
+        :title="hasPin ? undefined : 'Сначала поставьте точку на карте'"
+      >Сохранить</button>
       <button class="neon-btn ghost" type="button" @click="$emit('cancel')">Отмена</button>
     </div>
   </form>
@@ -43,7 +73,7 @@
 import { useTagsStore } from "~/stores/tags";
 import type { Person } from "~/types";
 
-const props = defineProps<{ initial?: Person | null; lat: number; lng: number; placeLabel?: string }>();
+const props = defineProps<{ initial?: Person | null; lat: number; lng: number; placeLabel?: string; hasPin?: boolean }>();
 const emit = defineEmits<{ (e: "save", payload: any): void; (e: "cancel"): void }>();
 
 const tags = useTagsStore();
@@ -74,14 +104,102 @@ function save() {
 </script>
 
 <style scoped>
-.form { display: flex; flex-direction: column; gap: 12px; padding: 20px; }
-label { display: flex; flex-direction: column; gap: 5px; font-size: 12px; color: var(--text-dim); }
-.row-head { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: var(--text-dim); }
-.crow { display: grid; grid-template-columns: 110px 1fr 32px; gap: 6px; margin-top: 6px; }
-.sel { padding: 6px; }
-.mini { background: transparent; border: 1px solid var(--panel-border); color: var(--text); border-radius: 8px; cursor: pointer; }
-.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
-.chip { border: 1px solid; border-radius: 20px; padding: 4px 12px; font-size: 12px; cursor: pointer; background: transparent; }
-.actions { display: flex; gap: 8px; margin-top: 4px; }
-.ghost { border-color: var(--panel-border); color: var(--text-dim); }
+.form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.head {
+  padding: 18px 20px 14px;
+  border-bottom: 1px solid var(--panel-border);
+  flex: none;
+}
+h2 { margin: 6px 0 0; font-size: 17px; font-weight: 600; color: var(--text-bright); }
+
+.body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* location status */
+.loc {
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.loc.pinned {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border: 1px solid rgba(34, 211, 238, 0.3);
+  background: var(--neon-cyan-soft);
+}
+.loc-ico {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--neon-cyan);
+  box-shadow: 0 0 8px var(--neon-cyan-glow);
+  flex: none;
+}
+.loc-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.loc-label { color: var(--text); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.loc-coords { font-size: 10px; color: var(--text-dim); }
+.loc.need-pin {
+  padding: 10px 12px;
+  border: 1px dashed rgba(225, 75, 214, 0.45);
+  color: var(--text-dim);
+  background: rgba(225, 75, 214, 0.05);
+}
+
+label {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-dim);
+}
+label .input { text-transform: none; letter-spacing: normal; }
+textarea.input { resize: vertical; min-height: 60px; }
+
+.section { display: flex; flex-direction: column; gap: 8px; }
+.row-head { display: flex; justify-content: space-between; align-items: center; }
+.hint { margin: 0; font-size: 12px; color: var(--text-faint); }
+
+.crow { display: grid; grid-template-columns: 108px 1fr 30px; gap: 6px; }
+.sel { padding: 7px 8px; font-family: var(--font-mono); font-size: 12px; }
+
+.mini {
+  background: transparent;
+  border: 1px solid var(--panel-border);
+  color: var(--text-dim);
+  border-radius: 8px;
+  width: 26px;
+  height: 26px;
+  line-height: 1;
+  cursor: pointer;
+  transition: border-color 0.15s, color 0.15s, background 0.15s;
+}
+.mini:hover { border-color: var(--neon-cyan); color: var(--neon-cyan); background: var(--neon-cyan-soft); }
+
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+
+.actions {
+  display: flex;
+  gap: 8px;
+  padding: 14px 20px 16px;
+  border-top: 1px solid var(--panel-border);
+  flex: none;
+}
+.actions .primary { flex: 1; }
 </style>

@@ -1,15 +1,30 @@
 <template>
   <div class="app">
     <MapCanvas :pending-pin="pendingPin" @pin-click="onPinClick" @map-click="onMapClick" />
+    <div class="vignette" aria-hidden="true"></div>
 
     <div class="topbar glass">
-      <button class="neon-btn" @click="startAdd">+ человек</button>
+      <button class="neon-btn primary" @click="startAdd">+ человек</button>
       <div class="search">
-        <input v-model="geoQuery" class="input" placeholder="поиск города…" @keyup.enter="runGeocode" />
+        <svg class="search-ico" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <circle cx="7" cy="7" r="4.5" stroke="currentColor" stroke-width="1.5" />
+          <path d="M10.5 10.5L14 14" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+        </svg>
+        <input
+          v-model="geoQuery"
+          class="input geo-input"
+          placeholder="найти город…"
+          @keyup.enter="runGeocode"
+          @keydown.esc="geoResults = []"
+        />
         <ul v-if="geoResults.length" class="geo-list glass">
-          <li v-for="(g, i) in geoResults" :key="i" @click="pickGeo(g)">{{ g.label }}</li>
+          <li v-for="(g, i) in geoResults" :key="i" @click="pickGeo(g)">
+            <span class="geo-label">{{ g.label }}</span>
+            <span class="geo-coords mono">{{ g.lat.toFixed(2) }}, {{ g.lng.toFixed(2) }}</span>
+          </li>
         </ul>
       </div>
+      <div class="topbar-sep" aria-hidden="true"></div>
       <button class="neon-btn ghost" @click="logout">выйти</button>
     </div>
 
@@ -19,6 +34,7 @@
       :lat="formLat"
       :lng="formLng"
       :place-label="formPlace"
+      :has-pin="Boolean(editing || pendingPin)"
       class="right-slot"
       @save="onSave"
       @cancel="closeForm"
@@ -32,7 +48,7 @@
       @deleted="people.select(null)"
     />
 
-    <LeftPanel @select="onPinClick" />
+    <LeftPanel class="left-slot" @select="onPinClick" @add="startAdd" />
   </div>
 </template>
 
@@ -118,19 +134,118 @@ function logout() {
   navigateTo("/login");
 }
 
+function onKeydown(e: KeyboardEvent) {
+  if (e.key !== "Escape") return;
+  if (geoResults.value.length) { geoResults.value = []; return; }
+  if (formMode.value) closeForm();
+  else if (people.selectedId !== null) people.select(null);
+}
+
 onMounted(async () => {
+  window.addEventListener("keydown", onKeydown);
   if (!auth.user) await auth.fetchMe().catch(() => auth.logout());
   await Promise.all([people.fetchAll(), tags.fetchAll(), connections.fetchAll()]);
 });
+onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
 </script>
 
 <style scoped>
 .app { position: fixed; inset: 0; overflow: hidden; }
-.topbar { position: absolute; top: 16px; left: 50%; transform: translateX(-50%); z-index: 20; display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; }
+
+/* seats the map into the scene; never intercepts clicks */
+.vignette {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 120% 100% at 50% 45%, transparent 55%, rgba(7, 10, 16, 0.42) 100%),
+    linear-gradient(180deg, rgba(7, 10, 16, 0.35) 0%, transparent 12%, transparent 88%, rgba(7, 10, 16, 0.4) 100%);
+}
+
+/* ----- command bar (own horizontal zone: panels start below it) ----- */
+.topbar {
+  position: absolute;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 30;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 10px 12px;
+  max-width: calc(100vw - 32px);
+}
+
+.topbar-sep {
+  width: 1px;
+  align-self: stretch;
+  margin: 2px 0;
+  background: var(--panel-border);
+  flex: none;
+}
+
 .search { position: relative; }
-.geo-list { list-style: none; margin: 6px 0 0; padding: 6px; position: absolute; width: 320px; max-height: 240px; overflow-y: auto; }
-.geo-list li { padding: 6px 8px; font-size: 12px; cursor: pointer; border-radius: 8px; }
-.geo-list li:hover { background: rgba(34,211,238,0.1); }
-.right-slot { }
-.ghost { border-color: var(--panel-border); color: var(--text-dim); }
+.search-ico {
+  position: absolute;
+  left: 11px;
+  top: 50%;
+  width: 14px;
+  height: 14px;
+  transform: translateY(-50%);
+  color: var(--text-faint);
+  pointer-events: none;
+}
+.geo-input { width: 250px; padding-left: 33px; }
+
+.geo-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 6px;
+  position: absolute;
+  left: 0;
+  width: 330px;
+  max-height: 260px;
+  overflow-y: auto;
+}
+.geo-list li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 7px 9px;
+  cursor: pointer;
+  border-radius: 8px;
+  transition: background 0.12s;
+}
+.geo-list li:hover { background: var(--neon-cyan-soft); }
+.geo-label { font-size: 12px; color: var(--text); }
+.geo-coords { font-size: 10px; color: var(--text-faint); }
+
+/* ----- side slots: both live strictly below the command bar zone ----- */
+.left-slot {
+  position: absolute;
+  top: var(--topbar-zone);
+  left: 16px;
+  bottom: 16px;
+  width: 272px;
+  z-index: 10;
+}
+
+.right-slot {
+  position: absolute;
+  top: var(--topbar-zone);
+  right: 16px;
+  bottom: 16px;
+  width: 356px;
+  z-index: 12;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+@media (max-width: 900px) {
+  .left-slot { width: 232px; }
+  .right-slot { width: min(340px, calc(100vw - 32px)); }
+  .geo-input { width: 180px; }
+}
 </style>
