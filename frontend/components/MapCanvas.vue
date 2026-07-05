@@ -36,7 +36,7 @@ function render() {
   for (const p of people.people) {
     const color = tags.colorFor(p.tag_ids[0]);
     const marker = L.circleMarker([p.lat, p.lng], {
-      radius: 7, color, fillColor: color, fillOpacity: 0.85, weight: 2,
+      radius: 7, color, fillColor: color, fillOpacity: 0.85, weight: 2, bubblingMouseEvents: false,
     });
     marker.on("click", () => emit("pin-click", p.id));
     marker.addTo(markerLayer);
