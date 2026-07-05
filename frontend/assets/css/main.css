@@ -1,0 +1,63 @@
+:root {
+  --bg: #0a0e14;
+  --bg-grid: rgba(64, 224, 255, 0.04);
+  --panel: rgba(16, 22, 32, 0.72);
+  --panel-border: rgba(120, 160, 200, 0.14);
+  --text: #dbe4ee;
+  --text-dim: #8493a8;
+  --neon-cyan: #22d3ee;
+  --neon-magenta: #e14bd6;
+  --radius: 14px;
+  --blur: 16px;
+}
+
+* { box-sizing: border-box; }
+
+html, body, #__nuxt {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font-family: "Inter", system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  background-image:
+    linear-gradient(var(--bg-grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--bg-grid) 1px, transparent 1px);
+  background-size: 40px 40px;
+}
+
+.glass {
+  background: var(--panel);
+  border: 1px solid var(--panel-border);
+  backdrop-filter: blur(var(--blur));
+  -webkit-backdrop-filter: blur(var(--blur));
+  border-radius: var(--radius);
+}
+
+.neon-btn {
+  background: transparent;
+  border: 1px solid var(--neon-cyan);
+  color: var(--neon-cyan);
+  border-radius: 10px;
+  padding: 8px 14px;
+  cursor: pointer;
+  transition: box-shadow 0.2s, background 0.2s;
+}
+.neon-btn:hover {
+  background: rgba(34, 211, 238, 0.08);
+  box-shadow: 0 0 14px rgba(34, 211, 238, 0.35);
+}
+
+.input {
+  width: 100%;
+  background: rgba(8, 12, 18, 0.6);
+  border: 1px solid var(--panel-border);
+  border-radius: 10px;
+  padding: 9px 12px;
+  color: var(--text);
+  outline: none;
+}
+.input:focus { border-color: var(--neon-cyan); }
