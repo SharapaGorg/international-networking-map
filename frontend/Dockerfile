@@ -3,7 +3,7 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 # If npm ci fails due to missing Linux-native optional bindings (oxc/rollup/esbuild)
 # in a lockfile generated on another OS, fall back to `npm install`.
-RUN npm ci
+RUN npm ci || npm install
 COPY . .
 RUN npm run build
 

@@ -8,7 +8,7 @@ from sqlmodel import Session, select
 from app.config import settings
 from app.db import get_session
 from app.deps import get_current_user
-from app.models import ContactMethod, Person, PersonTag, Tag, User
+from app.models import Connection, ContactMethod, Person, PersonTag, Tag, User
 from app.schemas import PersonIn, PersonOut, PersonUpdate
 
 router = APIRouter(prefix="/people", tags=["people"])
@@ -146,6 +146,12 @@ def delete_person(
     person = _owned_person(session, person_id, user)
     _set_contacts(session, person.id, [])
     _set_tags(session, person.id, [])
+    for conn in session.exec(
+        select(Connection).where(
+            (Connection.from_person_id == person.id) | (Connection.to_person_id == person.id)
+        )
+    ).all():
+        session.delete(conn)
     session.delete(person)
     session.commit()
 
