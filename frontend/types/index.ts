@@ -39,3 +39,9 @@ export interface GeoResult {
   lat: number;
   lng: number;
 }
+
+export interface UserOut {
+  id: number;
+  email: string;
+  name: string;
+}
