@@ -32,8 +32,7 @@
       @deleted="people.select(null)"
     />
 
-    <!-- TODO(Task 16): enable LeftPanel -->
-    <!-- <LeftPanel @select="onPinClick" /> -->
+    <LeftPanel @select="onPinClick" />
   </div>
 </template>
 
@@ -41,8 +40,7 @@
 import MapCanvas from "~/components/MapCanvas.vue";
 import PersonPanel from "~/components/PersonPanel.vue";
 import PersonForm from "~/components/PersonForm.vue";
-// TODO(Task 16): enable LeftPanel
-// import LeftPanel from "~/components/LeftPanel.vue";
+import LeftPanel from "~/components/LeftPanel.vue";
 import { usePeopleStore } from "~/stores/people";
 import { useTagsStore } from "~/stores/tags";
 import { useConnectionsStore } from "~/stores/connections";
