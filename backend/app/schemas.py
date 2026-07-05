@@ -1,4 +1,8 @@
+from datetime import date, datetime
+
 from pydantic import BaseModel, EmailStr
+
+from app.models import ContactType
 
 
 class RegisterIn(BaseModel):
@@ -21,3 +25,53 @@ class UserOut(BaseModel):
     id: int
     email: EmailStr
     name: str
+
+
+class ContactIn(BaseModel):
+    type: ContactType
+    value: str
+    label: str | None = None
+
+
+class ContactOut(BaseModel):
+    id: int
+    type: ContactType
+    value: str
+    label: str | None = None
+
+
+class PersonIn(BaseModel):
+    name: str
+    birthday: date | None = None
+    notes: str = ""
+    lat: float
+    lng: float
+    place_label: str = ""
+    contacts: list[ContactIn] = []
+    tag_ids: list[int] = []
+
+
+class PersonUpdate(BaseModel):
+    name: str | None = None
+    birthday: date | None = None
+    notes: str | None = None
+    lat: float | None = None
+    lng: float | None = None
+    place_label: str | None = None
+    contacts: list[ContactIn] | None = None
+    tag_ids: list[int] | None = None
+
+
+class PersonOut(BaseModel):
+    id: int
+    name: str
+    avatar_path: str | None
+    birthday: date | None
+    notes: str
+    lat: float
+    lng: float
+    place_label: str
+    contacts: list[ContactOut]
+    tag_ids: list[int]
+    created_at: datetime
+    updated_at: datetime

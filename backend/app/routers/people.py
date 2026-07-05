@@ -1,0 +1,147 @@
+from datetime import datetime, timezone
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlmodel import Session, select
+
+from app.db import get_session
+from app.deps import get_current_user
+from app.models import ContactMethod, Person, PersonTag, Tag, User
+from app.schemas import PersonIn, PersonOut, PersonUpdate
+
+router = APIRouter(prefix="/people", tags=["people"])
+
+
+def _owned_person(session: Session, person_id: int, user: User) -> Person:
+    person = session.get(Person, person_id)
+    if person is None or person.owner_id != user.id:
+        raise HTTPException(status_code=404, detail="Person not found")
+    return person
+
+
+def _valid_tag_ids(session: Session, tag_ids: list[int], user: User) -> list[int]:
+    if not tag_ids:
+        return []
+    rows = session.exec(
+        select(Tag.id).where(Tag.owner_id == user.id, Tag.id.in_(tag_ids))
+    ).all()
+    return list(rows)
+
+
+def _person_out(session: Session, person: Person) -> PersonOut:
+    contacts = session.exec(
+        select(ContactMethod).where(ContactMethod.person_id == person.id)
+    ).all()
+    tag_ids = session.exec(
+        select(PersonTag.tag_id).where(PersonTag.person_id == person.id)
+    ).all()
+    return PersonOut(
+        id=person.id,
+        name=person.name,
+        avatar_path=person.avatar_path,
+        birthday=person.birthday,
+        notes=person.notes,
+        lat=person.lat,
+        lng=person.lng,
+        place_label=person.place_label,
+        contacts=[
+            {"id": c.id, "type": c.type, "value": c.value, "label": c.label} for c in contacts
+        ],
+        tag_ids=list(tag_ids),
+        created_at=person.created_at,
+        updated_at=person.updated_at,
+    )
+
+
+def _set_contacts(session: Session, person_id: int, contacts) -> None:
+    existing = session.exec(
+        select(ContactMethod).where(ContactMethod.person_id == person_id)
+    ).all()
+    for c in existing:
+        session.delete(c)
+    for c in contacts:
+        session.add(ContactMethod(person_id=person_id, type=c.type, value=c.value, label=c.label))
+
+
+def _set_tags(session: Session, person_id: int, tag_ids: list[int]) -> None:
+    existing = session.exec(
+        select(PersonTag).where(PersonTag.person_id == person_id)
+    ).all()
+    for pt in existing:
+        session.delete(pt)
+    for tid in tag_ids:
+        session.add(PersonTag(person_id=person_id, tag_id=tid))
+
+
+@router.get("", response_model=list[PersonOut])
+def list_people(user: User = Depends(get_current_user), session: Session = Depends(get_session)):
+    people = session.exec(select(Person).where(Person.owner_id == user.id)).all()
+    return [_person_out(session, p) for p in people]
+
+
+@router.post("", response_model=PersonOut, status_code=status.HTTP_201_CREATED)
+def create_person(
+    data: PersonIn,
+    user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    person = Person(
+        owner_id=user.id,
+        name=data.name,
+        birthday=data.birthday,
+        notes=data.notes,
+        lat=data.lat,
+        lng=data.lng,
+        place_label=data.place_label,
+    )
+    session.add(person)
+    session.commit()
+    session.refresh(person)
+    _set_contacts(session, person.id, data.contacts)
+    _set_tags(session, person.id, _valid_tag_ids(session, data.tag_ids, user))
+    session.commit()
+    return _person_out(session, person)
+
+
+@router.get("/{person_id}", response_model=PersonOut)
+def get_person(
+    person_id: int,
+    user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    return _person_out(session, _owned_person(session, person_id, user))
+
+
+@router.patch("/{person_id}", response_model=PersonOut)
+def update_person(
+    person_id: int,
+    data: PersonUpdate,
+    user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    person = _owned_person(session, person_id, user)
+    payload = data.model_dump(exclude_unset=True)
+    for field in ("name", "birthday", "notes", "lat", "lng", "place_label"):
+        if field in payload:
+            setattr(person, field, payload[field])
+    if "contacts" in payload:
+        _set_contacts(session, person.id, data.contacts)
+    if "tag_ids" in payload:
+        _set_tags(session, person.id, _valid_tag_ids(session, data.tag_ids, user))
+    person.updated_at = datetime.now(timezone.utc)
+    session.add(person)
+    session.commit()
+    session.refresh(person)
+    return _person_out(session, person)
+
+
+@router.delete("/{person_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_person(
+    person_id: int,
+    user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    person = _owned_person(session, person_id, user)
+    _set_contacts(session, person.id, [])
+    _set_tags(session, person.id, [])
+    session.delete(person)
+    session.commit()
