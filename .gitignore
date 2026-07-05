@@ -8,3 +8,4 @@ dist/
 .output/
 uploads/
 postgres-data/
+*.db

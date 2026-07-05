@@ -25,8 +25,8 @@ def client(session):
         yield session
 
     app.dependency_overrides[get_session] = _override
-    with TestClient(app) as c:
-        yield c
+    client = TestClient(app)
+    yield client
     app.dependency_overrides.clear()
 
 
