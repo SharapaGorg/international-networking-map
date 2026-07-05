@@ -1,8 +1,11 @@
+import os
+import uuid
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from sqlmodel import Session, select
 
+from app.config import settings
 from app.db import get_session
 from app.deps import get_current_user
 from app.models import ContactMethod, Person, PersonTag, Tag, User
@@ -145,3 +148,26 @@ def delete_person(
     _set_tags(session, person.id, [])
     session.delete(person)
     session.commit()
+
+
+@router.post("/{person_id}/avatar", response_model=PersonOut)
+def upload_avatar(
+    person_id: int,
+    file: UploadFile = File(...),
+    user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    person = _owned_person(session, person_id, user)
+    ext = os.path.splitext(file.filename or "")[1].lower() or ".png"
+    if ext not in {".png", ".jpg", ".jpeg", ".webp", ".gif"}:
+        raise HTTPException(status_code=400, detail="Unsupported file type")
+    fname = f"{uuid.uuid4().hex}{ext}"
+    os.makedirs(settings.upload_dir, exist_ok=True)
+    dest = os.path.join(settings.upload_dir, fname)
+    with open(dest, "wb") as out:
+        out.write(file.file.read())
+    person.avatar_path = f"/uploads/{fname}"
+    session.add(person)
+    session.commit()
+    session.refresh(person)
+    return _person_out(session, person)
