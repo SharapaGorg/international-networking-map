@@ -7,7 +7,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.config import settings
 from app.db import init_db
-from app.routers import auth, connections, people, tags
+from app.routers import auth, connections, geocode, people, tags
 
 
 @asynccontextmanager
@@ -34,6 +34,7 @@ app.include_router(auth.router)
 app.include_router(people.router)
 app.include_router(tags.router)
 app.include_router(connections.router)
+app.include_router(geocode.router)
 
 
 @app.get("/health")
