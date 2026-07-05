@@ -91,3 +91,17 @@ class TagOut(BaseModel):
     id: int
     name: str
     color: str
+
+
+class ConnectionIn(BaseModel):
+    from_person_id: int
+    to_person_id: int
+    label: str | None = None
+
+
+class ConnectionOut(BaseModel):
+    id: int
+    from_person_id: int
+    to_person_id: int
+    label: str | None
+    created_at: datetime
