@@ -1,0 +1,10 @@
+node_modules/
+__pycache__/
+*.pyc
+.env
+.venv/
+dist/
+.nuxt/
+.output/
+uploads/
+postgres-data/
