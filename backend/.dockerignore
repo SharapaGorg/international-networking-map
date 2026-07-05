@@ -1,0 +1,6 @@
+tests/
+__pycache__/
+*.pyc
+.env
+uploads/
+network_map.db
