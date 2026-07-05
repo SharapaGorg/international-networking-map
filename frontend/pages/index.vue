@@ -85,7 +85,7 @@ function startAdd() {
 }
 function startEdit() {
   editing.value = people.selected;
-  if (editing.value) { formLat.value = editing.value.lat; formLng.value = editing.value.lng; }
+  if (editing.value) { formLat.value = editing.value.lat; formLng.value = editing.value.lng; formPlace.value = editing.value.place_label ?? ""; }
   formMode.value = true;
 }
 function closeForm() {
