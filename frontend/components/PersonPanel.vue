@@ -161,9 +161,14 @@ async function del() {
   cursor: pointer;
   padding: 2px 6px;
   border-radius: 6px;
-  transition: color 0.15s, background 0.15s;
+  transition: color 0.15s, background 0.15s, transform 0.18s ease;
 }
-.close:hover { color: var(--text-bright); background: rgba(120, 160, 200, 0.1); }
+.close:hover {
+  color: var(--text-bright);
+  background: rgba(120, 160, 200, 0.1);
+  transform: rotate(90deg);
+}
+.close:active { transform: rotate(90deg) scale(0.9); transition-duration: 0.06s; }
 
 .idrow { display: flex; gap: 14px; align-items: center; }
 .avatar {
@@ -179,9 +184,14 @@ async function del() {
   box-shadow: 0 0 12px rgba(34, 211, 238, 0.15);
   cursor: pointer;
   flex: none;
-  transition: box-shadow 0.18s;
+  transition: box-shadow 0.18s, transform 0.18s ease, border-color 0.18s;
 }
-.avatar:hover { box-shadow: 0 0 16px var(--neon-cyan-glow); }
+.avatar:hover {
+  box-shadow: 0 0 18px var(--neon-cyan-glow);
+  border-color: var(--neon-cyan);
+  transform: scale(1.05);
+}
+.avatar:active { transform: scale(0.98); transition-duration: 0.06s; }
 .avatar img { width: 100%; height: 100%; object-fit: cover; }
 .initial { font-size: 22px; color: var(--neon-cyan); font-weight: 600; }
 
@@ -242,8 +252,15 @@ h2 {
 .connect { display: flex; flex-direction: column; gap: 6px; }
 .clist { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 4px; }
 .cline { display: flex; align-items: center; gap: 8px; font-size: 13px; padding: 3px 0; min-width: 0; }
-.clink { cursor: pointer; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.clink:hover { color: var(--neon-magenta); }
+.clink {
+  cursor: pointer;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: color 0.15s, text-shadow 0.15s;
+}
+.clink:hover { color: var(--neon-magenta); text-shadow: 0 0 10px rgba(225, 75, 214, 0.4); }
 .lbl { color: var(--text-faint); font-size: 11px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .cline .mini { margin-left: auto; }
 .hint { margin: 0; font-size: 12px; color: var(--text-faint); }
@@ -258,9 +275,14 @@ h2 {
   line-height: 1;
   cursor: pointer;
   flex: none;
-  transition: border-color 0.15s, color 0.15s;
+  transition: border-color 0.15s, color 0.15s, transform 0.14s ease, box-shadow 0.15s;
 }
-.mini:hover { border-color: var(--neon-magenta); color: var(--neon-magenta); }
+.mini:hover {
+  border-color: var(--neon-magenta);
+  color: var(--neon-magenta);
+  box-shadow: 0 0 8px rgba(225, 75, 214, 0.25);
+}
+.mini:active { transform: scale(0.9); transition-duration: 0.06s; }
 
 .mini-btn {
   background: transparent;
@@ -271,9 +293,15 @@ h2 {
   font-size: 11px;
   font-family: var(--font-mono);
   cursor: pointer;
-  transition: border-color 0.15s, color 0.15s, background 0.15s;
+  transition: border-color 0.15s, color 0.15s, background 0.15s, transform 0.14s ease;
 }
-.mini-btn:hover { border-color: var(--neon-cyan); color: var(--neon-cyan); background: var(--neon-cyan-soft); }
+.mini-btn:hover {
+  border-color: var(--neon-cyan);
+  color: var(--neon-cyan);
+  background: var(--neon-cyan-soft);
+  transform: translateY(-1px);
+}
+.mini-btn:active { transform: scale(0.95); transition-duration: 0.06s; }
 
 .foot {
   display: flex;

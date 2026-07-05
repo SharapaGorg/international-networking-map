@@ -39,9 +39,10 @@ li {
   border-radius: 8px;
   cursor: pointer;
   font-size: 13px;
-  transition: background 0.12s;
+  transition: background 0.14s, transform 0.14s ease;
 }
-li:hover { background: var(--neon-magenta-soft); }
+li:hover { background: var(--neon-magenta-soft); transform: translateX(3px); }
+li:active { transform: translateX(3px) scale(0.985); transition-duration: 0.06s; }
 .nm { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .days { color: var(--text-dim); font-size: 11px; flex: none; }
 .days.today {

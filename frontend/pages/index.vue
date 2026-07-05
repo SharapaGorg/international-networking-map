@@ -1,11 +1,12 @@
 <template>
   <div class="app">
-    <MapCanvas :pending-pin="pendingPin" @pin-click="onPinClick" @map-click="onMapClick" />
+    <MapCanvas ref="mapRef" :pending-pin="pendingPin" @pin-click="onPinClick" @map-click="onMapClick" />
     <div class="vignette" aria-hidden="true"></div>
 
     <div class="topbar glass">
       <button class="neon-btn primary" @click="startAdd">+ человек</button>
-      <div class="search">
+
+      <div class="search" :class="{ beckon: formMode && !editing && !pendingPin }">
         <svg class="search-ico" viewBox="0 0 16 16" fill="none" aria-hidden="true">
           <circle cx="7" cy="7" r="4.5" stroke="currentColor" stroke-width="1.5" />
           <path d="M10.5 10.5L14 14" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
@@ -13,17 +14,41 @@
         <input
           v-model="geoQuery"
           class="input geo-input"
-          placeholder="найти город…"
-          @keyup.enter="runGeocode"
-          @keydown.esc="geoResults = []"
+          placeholder="найти город — напр. Сурабая…"
+          role="combobox"
+          :aria-expanded="geoOpen"
+          aria-autocomplete="list"
+          @keydown.enter.prevent="onGeoEnter"
+          @keydown.down.prevent="moveGeo(1)"
+          @keydown.up.prevent="moveGeo(-1)"
+          @keydown.esc="closeGeo"
+          @focus="geoResults.length && (geoOpen = true)"
         />
-        <ul v-if="geoResults.length" class="geo-list glass">
-          <li v-for="(g, i) in geoResults" :key="i" @click="pickGeo(g)">
-            <span class="geo-label">{{ g.label }}</span>
-            <span class="geo-coords mono">{{ g.lat.toFixed(2) }}, {{ g.lng.toFixed(2) }}</span>
+        <span v-if="geoLoading" class="geo-spin" aria-hidden="true"></span>
+
+        <ul v-if="geoOpen && geoResults.length" class="geo-list glass" role="listbox">
+          <li class="geo-caption mono" role="presentation">выберите — карта перелетит туда</li>
+          <li
+            v-for="(g, i) in geoResults" :key="i"
+            role="option"
+            :aria-selected="i === geoActive"
+            :class="{ hl: i === geoActive }"
+            @mouseenter="geoActive = i"
+            @click="pickGeo(g)"
+          >
+            <span class="geo-pin" aria-hidden="true"></span>
+            <span class="geo-text">
+              <span class="geo-label">{{ g.label }}</span>
+              <span class="geo-coords mono">{{ g.lat.toFixed(2) }}, {{ g.lng.toFixed(2) }}</span>
+            </span>
+            <span class="geo-go mono" aria-hidden="true">↵</span>
           </li>
         </ul>
+        <div v-else-if="geoOpen && geoEmpty" class="geo-list glass geo-none">
+          Ничего не нашлось — уточните название города.
+        </div>
       </div>
+
       <div class="topbar-sep" aria-hidden="true"></div>
       <button class="neon-btn ghost" @click="logout">выйти</button>
     </div>
@@ -70,20 +95,30 @@ const tags = useTagsStore();
 const connections = useConnectionsStore();
 const auth = useAuthStore();
 
+const mapRef = ref<InstanceType<typeof MapCanvas> | null>(null);
 const pendingPin = ref<{ lat: number; lng: number } | null>(null);
 const formMode = ref(false);
 const editing = ref<Person | null>(null);
 const formLat = ref(0);
 const formLng = ref(0);
 const formPlace = ref("");
+
 const geoQuery = ref("");
 const geoResults = ref<GeoResult[]>([]);
+const geoOpen = ref(false);
+const geoActive = ref(-1);
+const geoLoading = ref(false);
+const geoEmpty = ref(false);
+let geoTimer: ReturnType<typeof setTimeout> | null = null;
+let geoSuppress = false; // don't re-search right after picking a result
 
 function onPinClick(id: number) {
+  closeGeo();
   formMode.value = false;
   people.select(id);
 }
 function onMapClick(pos: { lat: number; lng: number }) {
+  closeGeo();
   if (!formMode.value || editing.value) return;
   pendingPin.value = pos;
   formLat.value = pos.lat;
@@ -117,18 +152,65 @@ async function onSave(payload: any) {
   }
   closeForm();
 }
+
+/* ---- city search: the primary way to place someone ---- */
+
+watch(geoQuery, (q) => {
+  if (geoSuppress) { geoSuppress = false; return; }
+  if (geoTimer) clearTimeout(geoTimer);
+  geoEmpty.value = false;
+  if (q.trim().length < 3) { geoResults.value = []; geoOpen.value = false; return; }
+  geoTimer = setTimeout(runGeocode, 450);
+});
+
 async function runGeocode() {
-  if (!geoQuery.value.trim()) return;
-  geoResults.value = await api<GeoResult[]>(`/geocode?q=${encodeURIComponent(geoQuery.value)}`, { token: auth.token });
+  const q = geoQuery.value.trim();
+  if (!q) return;
+  geoLoading.value = true;
+  try {
+    const res = await api<GeoResult[]>(`/geocode?q=${encodeURIComponent(q)}`, { token: auth.token });
+    geoResults.value = res;
+    geoEmpty.value = res.length === 0;
+    geoOpen.value = true;
+    geoActive.value = res.length ? 0 : -1;
+  } catch {
+    geoResults.value = [];
+    geoOpen.value = false;
+  } finally {
+    geoLoading.value = false;
+  }
+}
+function onGeoEnter() {
+  if (geoOpen.value && geoActive.value >= 0 && geoResults.value[geoActive.value]) {
+    pickGeo(geoResults.value[geoActive.value]);
+  } else {
+    if (geoTimer) clearTimeout(geoTimer);
+    runGeocode();
+  }
+}
+function moveGeo(step: number) {
+  if (!geoOpen.value || !geoResults.value.length) return;
+  const n = geoResults.value.length;
+  geoActive.value = (geoActive.value + step + n) % n;
+}
+function closeGeo() {
+  geoOpen.value = false;
+  geoEmpty.value = false;
 }
 function pickGeo(g: GeoResult) {
   pendingPin.value = { lat: g.lat, lng: g.lng };
   formLat.value = g.lat; formLng.value = g.lng; formPlace.value = g.label;
   formMode.value = true;
   editing.value = null;
+  people.select(null);
+  closeGeo();
   geoResults.value = [];
+  geoSuppress = true;
   geoQuery.value = g.label;
+  // the delight: the camera flies to the picked city and the pin is waiting there
+  mapRef.value?.flyTo(g.lat, g.lng, 10);
 }
+
 function logout() {
   auth.logout();
   navigateTo("/login");
@@ -136,7 +218,7 @@ function logout() {
 
 function onKeydown(e: KeyboardEvent) {
   if (e.key !== "Escape") return;
-  if (geoResults.value.length) { geoResults.value = []; return; }
+  if (geoOpen.value) { closeGeo(); return; }
   if (formMode.value) closeForm();
   else if (people.selectedId !== null) people.select(null);
 }
@@ -185,18 +267,54 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
   flex: none;
 }
 
+/* ----- city search: the hero control of the bar ----- */
 .search { position: relative; }
 .search-ico {
   position: absolute;
-  left: 11px;
+  left: 12px;
   top: 50%;
   width: 14px;
   height: 14px;
   transform: translateY(-50%);
-  color: var(--text-faint);
+  color: var(--neon-cyan);
+  opacity: 0.75;
   pointer-events: none;
+  transition: opacity 0.18s;
 }
-.geo-input { width: 250px; padding-left: 33px; }
+.search:focus-within .search-ico { opacity: 1; }
+
+.geo-input {
+  width: 320px;
+  padding-left: 34px;
+  padding-right: 30px;
+  border-color: rgba(34, 211, 238, 0.32);
+  background:
+    linear-gradient(rgba(34, 211, 238, 0.04), rgba(34, 211, 238, 0.04)),
+    var(--field);
+}
+
+/* when the form waits for a location, the search softly beckons */
+.search.beckon .geo-input:not(:focus) {
+  animation: beckon 2.2s ease-in-out infinite;
+}
+@keyframes beckon {
+  0%, 100% { border-color: rgba(34, 211, 238, 0.32); box-shadow: none; }
+  50% { border-color: rgba(34, 211, 238, 0.75); box-shadow: 0 0 14px rgba(34, 211, 238, 0.22); }
+}
+
+.geo-spin {
+  position: absolute;
+  right: 11px;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  margin-top: -6px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(34, 211, 238, 0.25);
+  border-top-color: var(--neon-cyan);
+  animation: spin 0.7s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
 
 .geo-list {
   list-style: none;
@@ -204,22 +322,69 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
   padding: 6px;
   position: absolute;
   left: 0;
-  width: 330px;
-  max-height: 260px;
+  width: 340px;
+  max-height: 280px;
   overflow-y: auto;
+  animation: drop-in 0.16s ease-out;
 }
-.geo-list li {
+@keyframes drop-in {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: none; }
+}
+
+.geo-caption {
+  font-size: 9px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+  padding: 4px 9px 6px;
+  cursor: default;
+}
+
+.geo-list li[role="option"] {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 7px 9px;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 9px;
   cursor: pointer;
   border-radius: 8px;
-  transition: background 0.12s;
+  border: 1px solid transparent;
+  transition: background 0.14s, border-color 0.14s, transform 0.14s;
 }
-.geo-list li:hover { background: var(--neon-cyan-soft); }
-.geo-label { font-size: 12px; color: var(--text); }
+.geo-list li[role="option"].hl {
+  background: var(--neon-cyan-soft);
+  border-color: rgba(34, 211, 238, 0.35);
+  transform: translateX(2px);
+}
+.geo-list li[role="option"].hl .geo-go { opacity: 1; }
+.geo-list li[role="option"]:active { transform: translateX(2px) scale(0.985); }
+
+.geo-pin {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--neon-cyan);
+  box-shadow: 0 0 7px var(--neon-cyan-glow);
+  flex: none;
+}
+.geo-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.geo-label { font-size: 12px; color: var(--text); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .geo-coords { font-size: 10px; color: var(--text-faint); }
+.geo-go {
+  margin-left: auto;
+  color: var(--neon-cyan);
+  font-size: 11px;
+  opacity: 0;
+  transition: opacity 0.14s;
+  flex: none;
+}
+
+.geo-none {
+  font-size: 12px;
+  color: var(--text-dim);
+  padding: 12px 14px;
+  width: 340px;
+}
 
 /* ----- side slots: both live strictly below the command bar zone ----- */
 .left-slot {
@@ -246,6 +411,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
 @media (max-width: 900px) {
   .left-slot { width: 232px; }
   .right-slot { width: min(340px, calc(100vw - 32px)); }
-  .geo-input { width: 180px; }
+  .geo-input { width: 200px; }
+  .geo-list, .geo-none { width: 300px; }
 }
 </style>

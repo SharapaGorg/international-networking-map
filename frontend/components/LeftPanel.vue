@@ -14,10 +14,13 @@
       </svg>
       <p class="empty-title">На карте пока пусто</p>
       <p class="empty-hint">
-        Нажмите <button class="inline-add" @click="$emit('add')">+ человек</button> сверху
-        и кликните по карте — так появится первая точка.
+        Введите город в поиске сверху — например, «Сурабая» — и карта
+        перелетит туда и поставит точку.
       </p>
-      <p class="empty-hint dim">Или найдите город через поиск сверху.</p>
+      <p class="empty-hint dim">
+        Или нажмите <button class="inline-add" @click="$emit('add')">+ человек</button>
+        и кликните по карте вручную.
+      </p>
     </div>
 
     <template v-else>
@@ -96,14 +99,27 @@ const tags = useTagsStore();
   cursor: pointer;
   font-size: 13px;
   border: 1px solid transparent;
-  transition: background 0.12s, border-color 0.12s;
+  transition: background 0.14s, border-color 0.14s, transform 0.14s ease;
 }
-.list li:hover { background: var(--neon-cyan-soft); }
+.list li:hover {
+  background: var(--neon-cyan-soft);
+  border-color: rgba(34, 211, 238, 0.18);
+  transform: translateX(3px);
+}
+.list li:hover .dot { transform: scale(1.35); }
+.list li:active { transform: translateX(3px) scale(0.985); transition-duration: 0.06s; }
 .list li.current {
   background: var(--neon-cyan-soft);
   border-color: rgba(34, 211, 238, 0.3);
 }
-.dot { width: 8px; height: 8px; border-radius: 50%; flex: none; align-self: center; }
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+  align-self: center;
+  transition: transform 0.16s ease;
+}
 .nm { color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pl {
   margin-left: auto;
@@ -165,10 +181,12 @@ const tags = useTagsStore();
   font-size: 11px;
   padding: 1px 7px;
   cursor: pointer;
-  transition: background 0.15s, box-shadow 0.15s;
+  transition: background 0.15s, box-shadow 0.15s, transform 0.14s ease;
 }
 .inline-add:hover {
   background: var(--neon-cyan-soft);
   box-shadow: 0 0 10px var(--neon-cyan-glow);
+  transform: translateY(-1px);
 }
+.inline-add:active { transform: scale(0.94); transition-duration: 0.06s; }
 </style>

@@ -27,6 +27,11 @@
 
 * { box-sizing: border-box; }
 
+html {
+  /* native widgets (date picker popup, scrollbars, autofill) render dark */
+  color-scheme: dark;
+}
+
 html, body, #__nuxt {
   margin: 0;
   height: 100%;
@@ -95,18 +100,25 @@ button { font-family: inherit; }
   font-weight: 500;
   letter-spacing: 0.02em;
   cursor: pointer;
-  transition: box-shadow 0.18s, background 0.18s, border-color 0.18s, color 0.18s;
+  transition: box-shadow 0.18s, background 0.18s, border-color 0.18s, color 0.18s, transform 0.14s ease;
   white-space: nowrap;
 }
 .neon-btn:hover {
   background: var(--neon-cyan-soft);
   box-shadow: 0 0 14px var(--neon-cyan-glow);
+  transform: translateY(-1px);
+}
+.neon-btn:active {
+  transform: translateY(0) scale(0.97);
+  box-shadow: 0 0 8px var(--neon-cyan-glow);
+  transition-duration: 0.06s;
 }
 .neon-btn:disabled {
   opacity: 0.4;
   cursor: default;
   box-shadow: none;
   background: transparent;
+  transform: none;
 }
 
 /* Primary action: the one filled element on screen */
@@ -118,8 +130,9 @@ button { font-family: inherit; }
 }
 .neon-btn.primary:hover {
   background: #3ddcf4;
-  box-shadow: 0 0 18px var(--neon-cyan-glow);
+  box-shadow: 0 0 18px var(--neon-cyan-glow), 0 4px 14px rgba(3, 6, 12, 0.4);
 }
+.neon-btn.primary:active { background: #1cc4de; }
 
 .neon-btn.ghost {
   border-color: var(--panel-border);
@@ -141,8 +154,9 @@ button { font-family: inherit; }
   border-color: var(--neon-magenta);
   box-shadow: 0 0 14px rgba(225, 75, 214, 0.25);
 }
+.neon-btn.danger:active { box-shadow: 0 0 8px rgba(225, 75, 214, 0.25); }
 
-/* ---------- inputs ---------- */
+/* ---------- inputs: no raw OS widget survives ---------- */
 
 .input {
   width: 100%;
@@ -154,26 +168,101 @@ button { font-family: inherit; }
   font-family: inherit;
   font-size: 13px;
   outline: none;
-  transition: border-color 0.18s, box-shadow 0.18s;
+  appearance: none;
+  -webkit-appearance: none;
+  transition: border-color 0.18s, box-shadow 0.18s, background-color 0.18s;
 }
 .input::placeholder { color: var(--text-faint); }
+.input:hover:not(:focus):not(:disabled) {
+  border-color: var(--panel-border-strong);
+}
 .input:focus {
   border-color: var(--neon-cyan);
-  box-shadow: 0 0 0 3px rgba(34, 211, 238, 0.12);
+  box-shadow: 0 0 0 3px rgba(34, 211, 238, 0.12), 0 0 12px rgba(34, 211, 238, 0.1);
 }
+
+/* --- select: custom neon chevron, dark options, zero OS chrome --- */
 select.input {
-  appearance: none;
-  background-image: linear-gradient(45deg, transparent 50%, var(--text-dim) 50%),
-    linear-gradient(135deg, var(--text-dim) 50%, transparent 50%);
-  background-position: calc(100% - 16px) 55%, calc(100% - 11px) 55%;
-  background-size: 5px 5px;
+  background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6' fill='none'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%2322d3ee' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-position: right 11px center;
+  background-size: 10px 6px;
   background-repeat: no-repeat;
+  padding-right: 30px;
   cursor: pointer;
 }
-select.input option { background: var(--panel-solid); color: var(--text); }
-input[type="date"].input::-webkit-calendar-picker-indicator {
-  filter: invert(0.6) sepia(0.2) saturate(3) hue-rotate(150deg);
+select.input option {
+  background: var(--panel-solid);
+  color: var(--text);
+  padding: 6px 10px;
+}
+select.input:focus option:checked {
+  background: var(--neon-cyan-soft);
+  color: var(--neon-cyan);
+}
+select.input::-ms-expand { display: none; }
+
+/* --- date: the native widget re-dressed for the dark neon theme --- */
+input[type="date"].input {
+  position: relative;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  letter-spacing: 0.02em;
   cursor: pointer;
+  min-height: 38px; /* WebKit collapses date inputs shorter than text ones */
+}
+input[type="date"].input::-webkit-calendar-picker-indicator {
+  /* the stock dark-grey glyph becomes a neon-cyan one */
+  filter: invert(0.72) sepia(1) saturate(5) hue-rotate(155deg) brightness(1.05);
+  opacity: 0.75;
+  cursor: pointer;
+  border-radius: 4px;
+  padding: 2px;
+  transition: opacity 0.15s, filter 0.15s;
+}
+input[type="date"].input:hover::-webkit-calendar-picker-indicator,
+input[type="date"].input:focus::-webkit-calendar-picker-indicator {
+  opacity: 1;
+  filter: invert(0.72) sepia(1) saturate(5) hue-rotate(155deg) brightness(1.3)
+    drop-shadow(0 0 3px rgba(34, 211, 238, 0.6));
+}
+input[type="date"].input::-webkit-datetime-edit { padding: 0; }
+input[type="date"].input::-webkit-datetime-edit-fields-wrapper { color: var(--text); }
+input[type="date"].input::-webkit-datetime-edit-text { color: var(--text-faint); padding: 0 2px; }
+input[type="date"].input::-webkit-datetime-edit-day-field,
+input[type="date"].input::-webkit-datetime-edit-month-field,
+input[type="date"].input::-webkit-datetime-edit-year-field {
+  color: var(--text);
+  border-radius: 4px;
+  padding: 1px 2px;
+}
+input[type="date"].input::-webkit-datetime-edit-day-field:focus,
+input[type="date"].input::-webkit-datetime-edit-month-field:focus,
+input[type="date"].input::-webkit-datetime-edit-year-field:focus {
+  background: var(--neon-cyan-soft);
+  color: var(--neon-cyan);
+  outline: none;
+}
+input[type="date"].input::-webkit-inner-spin-button { display: none; }
+
+/* --- textarea --- */
+textarea.input {
+  resize: vertical;
+  min-height: 72px;
+  max-height: 240px;
+  line-height: 1.55;
+}
+
+/* --- file inputs never show raw chrome (they're hidden behind labels) --- */
+input[type="file"].input { display: none; }
+
+/* --- autofill: keep the field dark instead of browser yellow/blue --- */
+.input:-webkit-autofill,
+.input:-webkit-autofill:hover,
+.input:-webkit-autofill:focus {
+  -webkit-text-fill-color: var(--text);
+  -webkit-box-shadow: 0 0 0 40px var(--panel-solid) inset;
+  caret-color: var(--text);
+  transition: background-color 9999s ease-out;
 }
 
 /* ---------- chips ---------- */
@@ -188,10 +277,16 @@ input[type="date"].input::-webkit-calendar-picker-indicator {
   cursor: pointer;
   background: transparent;
   color: var(--text-dim);
-  transition: box-shadow 0.15s, background 0.15s, color 0.15s, border-color 0.15s;
+  transition: box-shadow 0.15s, background 0.15s, color 0.15s, border-color 0.15s, transform 0.14s ease;
   white-space: nowrap;
 }
-.chip:hover { border-color: var(--panel-border-strong); color: var(--text); }
+.chip:hover {
+  border-color: var(--panel-border-strong);
+  color: var(--text);
+  transform: translateY(-1px);
+  box-shadow: 0 2px 8px rgba(3, 6, 12, 0.35);
+}
+.chip:active { transform: translateY(0) scale(0.95); transition-duration: 0.06s; }
 .chip.active {
   background: var(--neon-cyan);
   color: #06232b;

@@ -15,7 +15,8 @@
         </div>
       </div>
       <div v-else class="loc need-pin">
-        Кликните по карте, чтобы поставить точку, — или найдите город через поиск сверху.
+        Введите город в поиске сверху — карта сама перелетит туда и поставит точку.
+        Или просто кликните по карте.
       </div>
 
       <label>Имя<input v-model="name" class="input" required placeholder="как зовут" /></label>
@@ -170,14 +171,13 @@ label {
   color: var(--text-dim);
 }
 label .input { text-transform: none; letter-spacing: normal; }
-textarea.input { resize: vertical; min-height: 60px; }
 
 .section { display: flex; flex-direction: column; gap: 8px; }
 .row-head { display: flex; justify-content: space-between; align-items: center; }
 .hint { margin: 0; font-size: 12px; color: var(--text-faint); }
 
 .crow { display: grid; grid-template-columns: 108px 1fr 30px; gap: 6px; }
-.sel { padding: 7px 8px; font-family: var(--font-mono); font-size: 12px; }
+.sel { padding: 7px 26px 7px 8px; font-family: var(--font-mono); font-size: 12px; }
 
 .mini {
   background: transparent;
@@ -188,9 +188,16 @@ textarea.input { resize: vertical; min-height: 60px; }
   height: 26px;
   line-height: 1;
   cursor: pointer;
-  transition: border-color 0.15s, color 0.15s, background 0.15s;
+  transition: border-color 0.15s, color 0.15s, background 0.15s, transform 0.14s ease, box-shadow 0.15s;
 }
-.mini:hover { border-color: var(--neon-cyan); color: var(--neon-cyan); background: var(--neon-cyan-soft); }
+.mini:hover {
+  border-color: var(--neon-cyan);
+  color: var(--neon-cyan);
+  background: var(--neon-cyan-soft);
+  transform: translateY(-1px);
+  box-shadow: 0 0 8px rgba(34, 211, 238, 0.2);
+}
+.mini:active { transform: scale(0.92); transition-duration: 0.06s; }
 
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 
