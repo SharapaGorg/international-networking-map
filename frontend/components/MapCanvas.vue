@@ -9,6 +9,7 @@ import { usePeopleStore } from "~/stores/people";
 import { useTagsStore } from "~/stores/tags";
 import { useConnectionsStore } from "~/stores/connections";
 import { computeZones, geoCircle } from "~/composables/useLocationZones";
+import { computePersonCountries, loadCountryFeatures, type CountryFeature } from "~/composables/usePersonCountries";
 import { mapStyle } from "~/assets/map-style";
 import { dataSources, dataLayers, OPENFREEMAP_SOURCE } from "~/assets/map-layers";
 
@@ -29,6 +30,11 @@ let ready = false;
 let hoverPin: number | null = null;
 let hoverCountry: number | string | null = null;
 let hoverCity: string | null = null;
+
+// country polygons (for point-in-polygon) + the ids we've written a `count`
+// feature-state onto, so we can zero out ones that later empty out
+let countryFeatures: CountryFeature[] = [];
+let tintedCountryIds: number[] = [];
 
 /** Animate the camera to a point. Used by the city search to fly to a picked result. */
 function flyTo(lat: number, lng: number, zoom = 9) {
@@ -124,6 +130,7 @@ function syncData() {
   (map.getSource("zone-rims") as GeoJSONSource)?.setData(zoneRimsFC());
   (map.getSource("zone-labels") as GeoJSONSource)?.setData(zoneLabelsFC());
   applySelection();
+  applyCountryCounts();
 }
 
 /* ---------------- selection & hover via feature-state ---------------- */
@@ -133,6 +140,21 @@ function applySelection() {
   for (const p of people.people) {
     map.setFeatureState({ source: "people", id: p.id }, { selected: p.id === people.selectedId });
   }
+}
+
+/**
+ * Drive the always-on country tint: write each populated country's headcount
+ * into its `count` feature-state (the `country-fill`/`country-line` paint ramps
+ * on it), and clear the state on countries that have since emptied out.
+ */
+function applyCountryCounts() {
+  if (!ready || !map || countryFeatures.length === 0) return;
+  const { counts } = computePersonCountries(people.people, countryFeatures);
+  for (const id of tintedCountryIds) {
+    if (!counts.has(id)) map.setFeatureState({ source: "countries", id }, { count: 0 });
+  }
+  for (const [id, n] of counts) map.setFeatureState({ source: "countries", id }, { count: n });
+  tintedCountryIds = [...counts.keys()];
 }
 
 /* ---------------- layer construction ---------------- */
@@ -270,6 +292,11 @@ onMounted(() => {
     ready = true; // sources/layers below need this so syncData doesn't bail
     addDataLayers();
     wireInteractions();
+    // country polygons load async; tint as soon as they (and the source) exist
+    loadCountryFeatures().then((f) => {
+      countryFeatures = f;
+      applyCountryCounts();
+    });
   });
 });
 

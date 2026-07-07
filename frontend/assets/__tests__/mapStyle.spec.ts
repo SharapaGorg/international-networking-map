@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { validateStyleMin } from "@maplibre/maplibre-gl-style-spec";
 import { mapStyle } from "../map-style";
-import { dataSources, dataLayers } from "../map-layers";
+import { dataSources, dataLayers, countTintColor, countTintOpacity } from "../map-layers";
 
 /**
  * Assemble the exact style the browser builds — authored basemap plus the
@@ -27,5 +27,42 @@ describe("map style", () => {
         expect(sourceIds.has(layer.source)).toBe(true);
       }
     }
+  });
+
+  it("country-fill tints populated countries by feature-state count (always-on, not hover-only)", () => {
+    const fill = dataLayers().find((p) => p.layer.id === "country-fill")!.layer;
+    const paint = JSON.stringify(fill.paint);
+    // driven by the per-country people count, not a hover-only constant
+    expect(paint).toContain("feature-state");
+    expect(paint).toContain("count");
+    // colour ramps with count (an expression), not a fixed hex string
+    expect(Array.isArray((fill.paint as Record<string, unknown>)["fill-color"])).toBe(true);
+  });
+});
+
+describe("country tint ramp (a fresh shade every 2 people, up to 40)", () => {
+  // stops layout: ["interpolate", ["linear"], input, s0, v0, s1, v1, ...]
+  const stopsOf = (expr: (number | string)[]) => {
+    const pairs: { at: number; val: number | string }[] = [];
+    for (let i = 3; i < expr.length; i += 2) pairs.push({ at: expr[i] as number, val: expr[i + 1] });
+    return pairs;
+  };
+
+  it("colour ramp: 20 stops at 2,4,…,40 from cyan to magenta", () => {
+    const stops = stopsOf(countTintColor() as unknown as (number | string)[]);
+    expect(stops).toHaveLength(20);
+    expect(stops.map((s) => s.at)).toEqual([2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 32, 34, 36, 38, 40]);
+    expect(stops[0].val).toBe("#22d3ee"); // few people → cyan
+    expect(stops[stops.length - 1].val).toBe("#e14bd6"); // many → magenta
+    // a distinct colour at every step
+    expect(new Set(stops.map((s) => s.val)).size).toBe(20);
+  });
+
+  it("opacity ramp: 20 stops, monotonically deepening with the crowd", () => {
+    const stops = stopsOf(countTintOpacity() as unknown as (number | string)[]).map((s) => s.val as number);
+    expect(stops).toHaveLength(20);
+    for (let i = 1; i < stops.length; i++) expect(stops[i]).toBeGreaterThan(stops[i - 1]);
+    expect(stops[0]).toBeGreaterThan(0);
+    expect(stops[stops.length - 1]).toBeLessThanOrEqual(0.6);
   });
 });

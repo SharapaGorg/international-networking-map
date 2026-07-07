@@ -21,6 +21,54 @@ export function hoverExpr(whenHover: number, whenSelected: number, base: number)
   ];
 }
 
+/** People count for a country, from feature-state; 0 when unset (`to-number` maps null→0). */
+const COUNTRY_COUNT: ExpressionSpecification = ["to-number", ["feature-state", "count"], 0];
+/** True when a country holds at least one acquaintance. */
+const COUNTRY_POPULATED: ExpressionSpecification = [">", COUNTRY_COUNT, 0];
+
+/**
+ * Country tint ramp: one fresh shade for every 2 people, from 2 up to 40 — 20
+ * fine steps. Colour drifts cyan→magenta and the wash slowly deepens, so a
+ * personal network reads as a smooth gradient rather than a few buckets. Counts
+ * below 2 clamp to the first stop; counts above 40 clamp to the last.
+ */
+const TINT_MIN = 2;
+const TINT_MAX = 40;
+const TINT_STEP = 2;
+const TINT_FROM = "#22d3ee"; // few people → cyan
+const TINT_TO = "#e14bd6"; // many people → magenta
+const TINT_OPACITY_LO = 0.14;
+const TINT_OPACITY_HI = 0.5;
+
+function hexLerp(a: string, b: string, t: number): string {
+  const na = parseInt(a.slice(1), 16);
+  const nb = parseInt(b.slice(1), 16);
+  const ch = (n: number, shift: number) => (n >> shift) & 255;
+  const mix = (shift: number) => Math.round(ch(na, shift) + (ch(nb, shift) - ch(na, shift)) * t);
+  return `#${[mix(16), mix(8), mix(0)].map((v) => v.toString(16).padStart(2, "0")).join("")}`;
+}
+
+/** `interpolate` stops [n, colour] every 2 people over 2..40. */
+export function countTintColor(): ExpressionSpecification {
+  const stops: (number | string)[] = [];
+  const span = TINT_MAX - TINT_MIN;
+  for (let n = TINT_MIN; n <= TINT_MAX; n += TINT_STEP) {
+    stops.push(n, hexLerp(TINT_FROM, TINT_TO, (n - TINT_MIN) / span));
+  }
+  return ["interpolate", ["linear"], COUNTRY_COUNT, ...stops] as ExpressionSpecification;
+}
+
+/** `interpolate` stops [n, opacity] every 2 people over 2..40, deepening. */
+export function countTintOpacity(): ExpressionSpecification {
+  const stops: number[] = [];
+  const span = TINT_MAX - TINT_MIN;
+  for (let n = TINT_MIN; n <= TINT_MAX; n += TINT_STEP) {
+    const o = TINT_OPACITY_LO + (TINT_OPACITY_HI - TINT_OPACITY_LO) * ((n - TINT_MIN) / span);
+    stops.push(n, Math.round(o * 1000) / 1000);
+  }
+  return ["interpolate", ["linear"], COUNTRY_COUNT, ...stops] as ExpressionSpecification;
+}
+
 /** Runtime GeoJSON sources, keyed by id. Country polygons load from a static file. */
 export const dataSources: Record<string, SourceSpecification> = {
   countries: { type: "geojson", data: "/countries.geojson" },
@@ -47,8 +95,16 @@ export function dataLayers(): PlacedLayer[] {
         type: "fill",
         source: "countries",
         paint: {
-          "fill-color": "#22d3ee",
-          "fill-opacity": ["case", ["boolean", ["feature-state", "hover"], false], 0.1, 0],
+          // populated countries stay tinted: a fresh shade every 2 people over
+          // a 2→40 range (20 fine steps, cyan→magenta) so the crowd size reads
+          // as a smooth gradient. Empty countries render transparent (guarded).
+          "fill-color": countTintColor(),
+          // base wash deepens with count; hover adds a fixed lift on top
+          "fill-opacity": [
+            "+",
+            ["case", COUNTRY_POPULATED, countTintOpacity(), 0],
+            ["case", ["boolean", ["feature-state", "hover"], false], 0.1, 0],
+          ],
         },
       },
     },
@@ -60,8 +116,9 @@ export function dataLayers(): PlacedLayer[] {
         source: "countries",
         paint: {
           "line-color": "#5eeaff",
-          "line-width": ["case", ["boolean", ["feature-state", "hover"], false], 1.6, 0],
-          "line-opacity": ["case", ["boolean", ["feature-state", "hover"], false], 0.8, 0],
+          // persistent outline on populated countries; hover thickens it
+          "line-width": ["case", ["boolean", ["feature-state", "hover"], false], 1.6, COUNTRY_POPULATED, 0.8, 0],
+          "line-opacity": ["case", ["boolean", ["feature-state", "hover"], false], 0.85, COUNTRY_POPULATED, 0.38, 0],
           "line-blur": 0.6,
         },
       },

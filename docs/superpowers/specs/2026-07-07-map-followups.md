@@ -9,7 +9,15 @@ three requests build on it. Relevant files: `frontend/components/MapCanvas.vue`,
 `frontend/assets/map-layers.ts`, `frontend/assets/map-style.ts`,
 `frontend/public/countries.geojson`, `frontend/pages/index.vue`.
 
-## Shared foundation (do first) — Task #1
+## Shared foundation (do first) — Task #1 ✅ DONE
+Implemented in `frontend/composables/usePersonCountries.ts` (+ 12 unit tests,
+incl. real `countries.geojson` smoke test). Exports pure helpers `pointInRing`,
+`pointInPolygon`, `pointInGeometry`, `countryIdAt`, `computePersonCountries`,
+plus reactive `usePersonCountries(peopleRef)` → `{ byCountry, counts, nameOf,
+countryOf }` keyed by numeric country id. `loadCountryFeatures()` fetches +
+caches `/countries.geojson`. Index is id-keyed (map hover/feature-state use
+numeric id); `nameOf` gives display names.
+
 Map each person to a country via **point-in-polygon** against
 `countries.geojson` (features have numeric `id` + `name`). Write a pure,
 unit-tested ray-casting helper handling **Polygon and MultiPolygon** (no turf
@@ -35,7 +43,17 @@ out) instead of always the top one. Touches `showPopup()` and the `people-core`
 click handler in MapCanvas. Keep it performant (no permanent rAF). Independent
 of Task #1.
 
-## 3. Always-on country tint by count — Task #4
+## 3. Always-on country tint by count — Task #4 ✅ DONE
+**Decision:** ramp by **number of PEOPLE** (user confirmed 2026-07-07).
+Implemented: `MapCanvas.applyCountryCounts()` writes each populated country's
+headcount into `feature-state.count` (cleared when a country empties); called
+from `syncData()` so it's reactive on people change, and once after
+`loadCountryFeatures()` resolves. `country-fill`/`country-line` paint in
+`map-layers.ts` ramp on `["to-number",["feature-state","count"],0]` (cyan→
+magenta fill + opacity, faint persistent border), composing a hover lift on top.
+Validated by the MapLibre style-spec test + build. NOT yet eyeballed live in the
+browser with real data.
+
 Countries containing someone stay tinted even without hover, color/intensity
 scaled by count (from Task #1). Set feature-state `count` per populated country
 id and drive `country-fill` paint with a data-driven interpolate on
