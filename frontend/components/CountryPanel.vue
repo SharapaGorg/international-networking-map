@@ -1,12 +1,13 @@
 <template>
   <aside class="glass panel">
     <header class="head">
+      <button v-if="pinned" class="close" title="Закрыть" @click="$emit('close')">×</button>
       <span class="eyebrow">страна</span>
       <div class="titlerow">
         <h2>{{ name }}</h2>
         <span class="count mono">{{ people.length }}</span>
       </div>
-      <p class="hint mono">кликните имя, чтобы открыть досье</p>
+      <p class="hint mono">{{ pinned ? "закреплено — × чтобы закрыть" : "клик по стране закрепит список" }}</p>
     </header>
 
     <ul class="list">
@@ -26,8 +27,8 @@
 import { useTagsStore } from "~/stores/tags";
 import type { Person } from "~/types";
 
-defineProps<{ name: string; people: Person[] }>();
-defineEmits<{ (e: "select", id: number): void }>();
+defineProps<{ name: string; people: Person[]; pinned?: boolean }>();
+defineEmits<{ (e: "select", id: number): void; (e: "close"): void }>();
 
 const tags = useTagsStore();
 </script>
@@ -41,7 +42,23 @@ const tags = useTagsStore();
   overflow: hidden;
 }
 
-.head { display: flex; flex-direction: column; gap: 6px; padding-bottom: 10px; border-bottom: 1px solid var(--panel-border); }
+.head { position: relative; display: flex; flex-direction: column; gap: 6px; padding-bottom: 10px; border-bottom: 1px solid var(--panel-border); }
+.close {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  width: 24px;
+  height: 24px;
+  line-height: 1;
+  font-size: 17px;
+  background: transparent;
+  border: 1px solid var(--panel-border);
+  border-radius: 7px;
+  color: var(--text-dim);
+  cursor: pointer;
+  transition: color 0.15s, border-color 0.15s, background 0.15s;
+}
+.close:hover { color: var(--neon-cyan); border-color: var(--neon-cyan); background: var(--neon-cyan-soft); }
 .eyebrow {
   font-size: 9px;
   letter-spacing: 0.16em;

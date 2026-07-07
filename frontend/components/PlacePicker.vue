@@ -88,7 +88,9 @@ function move(step: number) {
   active.value = (active.value + step + n) % n;
 }
 function pick(g: GeoResult) {
-  emit("update:modelValue", { lat: g.lat, lng: g.lng, label: g.label });
+  // keep only the city (first segment) — geocode labels are full addresses
+  const label = g.label.split(",")[0].trim();
+  emit("update:modelValue", { lat: g.lat, lng: g.lng, label });
   q.value = "";
   results.value = [];
   open.value = false;

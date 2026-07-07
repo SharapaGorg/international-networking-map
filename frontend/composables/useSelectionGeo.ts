@@ -37,6 +37,9 @@ export function originLinesFC(person: OriginPerson | null): FC {
   };
 }
 
+/** City name only — geocode labels can be full addresses ("City, region, …"). */
+const cityOf = (label: string) => (label ?? "").split(",")[0].trim();
+
 /** A point marker at each of the person's places, carrying kind + label. */
 export function originPointsFC(person: OriginPerson | null): FC {
   if (!person) return { type: "FeatureCollection", features: [] };
@@ -45,7 +48,7 @@ export function originPointsFC(person: OriginPerson | null): FC {
     features: (person.places ?? []).map((p) => ({
       type: "Feature",
       geometry: { type: "Point", coordinates: [p.lng, p.lat] },
-      properties: { kind: p.kind, label: p.label },
+      properties: { kind: p.kind, label: cityOf(p.label) },
     })),
   };
 }

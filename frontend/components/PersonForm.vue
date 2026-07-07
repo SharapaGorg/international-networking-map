@@ -208,7 +208,7 @@ label .input { text-transform: none; letter-spacing: normal; }
 .hint { margin: 0; font-size: 12px; color: var(--text-faint); }
 
 .crow { display: grid; grid-template-columns: 108px 1fr 30px; gap: 6px; }
-.prow { display: grid; grid-template-columns: 1fr 26px; gap: 6px; align-items: start; }
+.prow { display: grid; grid-template-columns: minmax(0, 1fr) 26px; gap: 6px; align-items: start; }
 .sel { padding: 7px 26px 7px 8px; font-family: var(--font-mono); font-size: 12px; }
 
 .mini {

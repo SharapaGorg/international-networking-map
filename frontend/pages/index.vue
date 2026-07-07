@@ -6,6 +6,7 @@
       @pin-click="onPinClick"
       @map-click="onMapClick"
       @country-hover="onCountryHover"
+      @country-click="onCountryClick"
     />
     <div class="vignette" aria-hidden="true"></div>
 
@@ -83,8 +84,10 @@
       v-else-if="countryInfo"
       :name="countryInfo.name"
       :people="countryInfo.people"
+      :pinned="pinnedCountryId !== null"
       class="right-slot"
       @select="onPinClick"
+      @close="closeCountryPanel"
       @mouseenter="onCountryPanelEnter"
       @mouseleave="onCountryPanelLeave"
     />
@@ -134,6 +137,7 @@ let geoSuppress = false; // don't re-search right after picking a result
 
 const personCountries = usePersonCountries(computed(() => people.people));
 const hoverCountryId = ref<number | null>(null);
+const pinnedCountryId = ref<number | null>(null); // set by clicking a country; stays until closed
 const countryPanelHover = ref(false);
 let countryShowTimer: ReturnType<typeof setTimeout> | null = null;
 let countryHideTimer: ReturnType<typeof setTimeout> | null = null;
@@ -158,12 +162,22 @@ function onCountryPanelEnter() {
 }
 function onCountryPanelLeave() {
   countryPanelHover.value = false;
+  hoverCountryId.value = null; // a pinned country stays via pinnedCountryId
+}
+// click pins the panel open on that country until closed
+function onCountryClick(id: number) {
+  if (formMode.value) return; // a click in add-mode is placing a pin, not browsing
+  people.select(null);
+  pinnedCountryId.value = id;
+}
+function closeCountryPanel() {
+  pinnedCountryId.value = null;
   hoverCountryId.value = null;
 }
 
-// only real when the hovered country actually holds people
+// pinned country wins over hover; only real when it actually holds people
 const countryInfo = computed(() => {
-  const id = hoverCountryId.value;
+  const id = pinnedCountryId.value ?? hoverCountryId.value;
   if (id === null) return null;
   const idx = personCountries.value;
   const ppl = idx.byCountry.get(id);
@@ -174,6 +188,7 @@ function onPinClick(id: number) {
   closeGeo();
   formMode.value = false;
   hoverCountryId.value = null;
+  pinnedCountryId.value = null;
   people.select(id);
 }
 function onMapClick(pos: { lat: number; lng: number }) {
@@ -280,6 +295,7 @@ function onKeydown(e: KeyboardEvent) {
   if (geoOpen.value) { closeGeo(); return; }
   if (formMode.value) closeForm();
   else if (people.selectedId !== null) people.select(null);
+  else if (pinnedCountryId.value !== null) closeCountryPanel();
 }
 
 onMounted(async () => {

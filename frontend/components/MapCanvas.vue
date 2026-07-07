@@ -19,6 +19,7 @@ const emit = defineEmits<{
   (e: "pin-click", id: number): void;
   (e: "map-click", pos: { lat: number; lng: number }): void;
   (e: "country-hover", id: number | null): void;
+  (e: "country-click", id: number): void;
 }>();
 
 const people = usePeopleStore();
@@ -214,6 +215,12 @@ function wireInteractions() {
     setHover({ source: "countries" }, hoverCountry, null);
     hoverCountry = null;
     emit("country-hover", null);
+  });
+  // clicking a country pins its people list open — unless a pin sits there
+  map.on("click", "country-fill", (e) => {
+    if (!map || map.queryRenderedFeatures(e.point, { layers: ["people-core"] }).length) return;
+    const id = e.features?.[0]?.id;
+    if (typeof id === "number") emit("country-click", id);
   });
 
   // city label glows and grows when hovered
