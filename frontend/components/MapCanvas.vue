@@ -10,11 +10,16 @@ import { useTagsStore } from "~/stores/tags";
 import { useConnectionsStore } from "~/stores/connections";
 import { computeZones, geoCircle } from "~/composables/useLocationZones";
 import { computePersonCountries, loadCountryFeatures, type CountryFeature } from "~/composables/usePersonCountries";
+import { originLinesFC, originPointsFC } from "~/composables/useSelectionGeo";
 import { mapStyle } from "~/assets/map-style";
 import { dataSources, dataLayers, OPENFREEMAP_SOURCE } from "~/assets/map-layers";
 
 const props = defineProps<{ pendingPin: { lat: number; lng: number } | null }>();
-const emit = defineEmits<{ (e: "pin-click", id: number): void; (e: "map-click", pos: { lat: number; lng: number }): void }>();
+const emit = defineEmits<{
+  (e: "pin-click", id: number): void;
+  (e: "map-click", pos: { lat: number; lng: number }): void;
+  (e: "country-hover", id: number | null): void;
+}>();
 
 const people = usePeopleStore();
 const tags = useTagsStore();
@@ -59,15 +64,18 @@ function peopleFC(): FC {
 }
 
 function connectionsFC(): FC {
+  const sel = people.selectedId;
   const features: GeoJSON.Feature[] = [];
   for (const c of connections.connections) {
     const a = people.byId(c.from_person_id);
     const b = people.byId(c.to_person_id);
     if (!a || !b) continue;
+    // hl drives paint: highlight this person's web, dim the rest when selecting
+    const hl = sel == null ? "normal" : c.from_person_id === sel || c.to_person_id === sel ? "on" : "off";
     features.push({
       type: "Feature",
       geometry: { type: "LineString", coordinates: [[a.lng, a.lat], [b.lng, b.lat]] },
-      properties: {},
+      properties: { hl },
     });
   }
   return { type: "FeatureCollection", features };
@@ -125,12 +133,24 @@ function zoneLabelsFC(): FC {
 function syncData() {
   if (!ready || !map) return;
   (map.getSource("people") as GeoJSONSource)?.setData(peopleFC());
-  (map.getSource("connections") as GeoJSONSource)?.setData(connectionsFC());
   (map.getSource("zones") as GeoJSONSource)?.setData(zonesFC());
   (map.getSource("zone-rims") as GeoJSONSource)?.setData(zoneRimsFC());
   (map.getSource("zone-labels") as GeoJSONSource)?.setData(zoneLabelsFC());
+  syncSelectionGeo();
   applySelection();
   applyCountryCounts();
+}
+
+/**
+ * Selection-dependent geometry: connection highlight (`hl` per edge) and the
+ * selected person's life-place lines/markers. Re-run on both data and
+ * selection changes.
+ */
+function syncSelectionGeo() {
+  if (!ready || !map) return;
+  (map.getSource("connections") as GeoJSONSource)?.setData(connectionsFC());
+  (map.getSource("origins") as GeoJSONSource)?.setData(originLinesFC(people.selected));
+  (map.getSource("origin-points") as GeoJSONSource)?.setData(originPointsFC(people.selected));
 }
 
 /* ---------------- selection & hover via feature-state ---------------- */
@@ -181,16 +201,19 @@ function setHover(
 function wireInteractions() {
   if (!map) return;
 
-  // country wash follows the cursor over land
+  // country wash follows the cursor over land; on entering a new country we
+  // also tell index.vue so it can list who lives there (see Task #2)
   map.on("mousemove", "country-fill", (e) => {
     const id = e.features?.[0]?.id;
-    if (id === undefined) return;
+    if (id === undefined || id === hoverCountry) return;
     setHover({ source: "countries" }, hoverCountry, id);
     hoverCountry = id;
+    emit("country-hover", typeof id === "number" ? id : null);
   });
   map.on("mouseleave", "country-fill", () => {
     setHover({ source: "countries" }, hoverCountry, null);
     hoverCountry = null;
+    emit("country-hover", null);
   });
 
   // city label glows and grows when hovered
@@ -255,10 +278,43 @@ function escapeHtml(s: string) {
   return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
 }
 
+/* ---------------- marching-ants dash animation ---------------- */
+
+// Classic dash-offset march: each step shifts a length-4 dash a little further,
+// so the dashed cores (connections + origin links) flow like a conveyor. One
+// sequence drives both layers; ~18fps and paused whenever the tab is hidden.
+const DASH_SEQ: number[][] = [
+  [0, 4, 3], [0.5, 4, 2.5], [1, 4, 2], [1.5, 4, 1.5], [2, 4, 1], [2.5, 4, 0.5], [3, 4, 0],
+  [0, 0.5, 4, 2.5], [0, 1, 4, 2], [0, 1.5, 4, 1.5], [0, 2, 4, 1], [0, 2.5, 4, 0.5], [0, 3, 4, 0],
+];
+let dashRAF: number | null = null;
+let dashStep = -1;
+
+function animateDashes(t: number) {
+  if (!map || !ready) { dashRAF = null; return; }
+  const step = Math.floor(t / 55) % DASH_SEQ.length;
+  if (step !== dashStep) {
+    dashStep = step;
+    if (map.getLayer("conn-core")) map.setPaintProperty("conn-core", "line-dasharray", DASH_SEQ[step]);
+    if (map.getLayer("origin-core")) map.setPaintProperty("origin-core", "line-dasharray", DASH_SEQ[step]);
+  }
+  dashRAF = requestAnimationFrame(animateDashes);
+}
+function startDashAnim() {
+  if (dashRAF == null && !document.hidden) dashRAF = requestAnimationFrame(animateDashes);
+}
+function stopDashAnim() {
+  if (dashRAF != null) { cancelAnimationFrame(dashRAF); dashRAF = null; }
+}
+function onVisibility() {
+  if (document.hidden) stopDashAnim();
+  else startDashAnim();
+}
+
 /* ---------------- reactive wiring ---------------- */
 
 watch(() => [people.people, connections.connections, tags.tags], () => syncData(), { deep: true });
-watch(() => people.selectedId, () => applySelection());
+watch(() => people.selectedId, () => { applySelection(); syncSelectionGeo(); });
 
 watch(
   () => props.pendingPin,
@@ -297,10 +353,14 @@ onMounted(() => {
       countryFeatures = f;
       applyCountryCounts();
     });
+    startDashAnim();
+    document.addEventListener("visibilitychange", onVisibility);
   });
 });
 
 onBeforeUnmount(() => {
+  stopDashAnim();
+  document.removeEventListener("visibilitychange", onVisibility);
   popup?.remove();
   pendingMarker?.remove();
   map?.remove();

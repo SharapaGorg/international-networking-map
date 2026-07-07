@@ -2,7 +2,7 @@ from datetime import date, datetime
 
 from pydantic import BaseModel, EmailStr
 
-from app.models import ContactType
+from app.models import ContactType, PlaceKind
 
 
 class RegisterIn(BaseModel):
@@ -40,6 +40,21 @@ class ContactOut(BaseModel):
     label: str | None = None
 
 
+class PlaceIn(BaseModel):
+    kind: PlaceKind
+    lat: float
+    lng: float
+    label: str = ""
+
+
+class PlaceOut(BaseModel):
+    id: int
+    kind: PlaceKind
+    lat: float
+    lng: float
+    label: str
+
+
 class PersonIn(BaseModel):
     name: str
     birthday: date | None = None
@@ -48,6 +63,7 @@ class PersonIn(BaseModel):
     lng: float
     place_label: str = ""
     contacts: list[ContactIn] = []
+    places: list[PlaceIn] = []
     tag_ids: list[int] = []
 
 
@@ -59,6 +75,7 @@ class PersonUpdate(BaseModel):
     lng: float | None = None
     place_label: str | None = None
     contacts: list[ContactIn] | None = None
+    places: list[PlaceIn] | None = None
     tag_ids: list[int] | None = None
 
 
@@ -72,6 +89,7 @@ class PersonOut(BaseModel):
     lng: float
     place_label: str
     contacts: list[ContactOut]
+    places: list[PlaceOut]
     tag_ids: list[int]
     created_at: datetime
     updated_at: datetime

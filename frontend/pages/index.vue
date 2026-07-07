@@ -1,6 +1,12 @@
 <template>
   <div class="app">
-    <MapCanvas ref="mapRef" :pending-pin="pendingPin" @pin-click="onPinClick" @map-click="onMapClick" />
+    <MapCanvas
+      ref="mapRef"
+      :pending-pin="pendingPin"
+      @pin-click="onPinClick"
+      @map-click="onMapClick"
+      @country-hover="onCountryHover"
+    />
     <div class="vignette" aria-hidden="true"></div>
 
     <div class="topbar glass">
@@ -72,6 +78,16 @@
       @edit="startEdit"
       @deleted="people.select(null)"
     />
+    <!-- transient: only surfaces when the slot is otherwise idle (no form, no selection) -->
+    <CountryPanel
+      v-else-if="countryInfo"
+      :name="countryInfo.name"
+      :people="countryInfo.people"
+      class="right-slot"
+      @select="onPinClick"
+      @mouseenter="onCountryPanelEnter"
+      @mouseleave="onCountryPanelLeave"
+    />
 
     <LeftPanel class="left-slot" @select="onPinClick" @add="startAdd" />
   </div>
@@ -82,9 +98,11 @@ import MapCanvas from "~/components/MapCanvas.vue";
 import PersonPanel from "~/components/PersonPanel.vue";
 import PersonForm from "~/components/PersonForm.vue";
 import LeftPanel from "~/components/LeftPanel.vue";
+import CountryPanel from "~/components/CountryPanel.vue";
 import { usePeopleStore } from "~/stores/people";
 import { useTagsStore } from "~/stores/tags";
 import { useConnectionsStore } from "~/stores/connections";
+import { usePersonCountries } from "~/composables/usePersonCountries";
 import { api } from "~/lib/api";
 import type { GeoResult, Person } from "~/types";
 
@@ -112,9 +130,50 @@ const geoEmpty = ref(false);
 let geoTimer: ReturnType<typeof setTimeout> | null = null;
 let geoSuppress = false; // don't re-search right after picking a result
 
+/* ---- country hover → list who lives there (Task #2) ---- */
+
+const personCountries = usePersonCountries(computed(() => people.people));
+const hoverCountryId = ref<number | null>(null);
+const countryPanelHover = ref(false);
+let countryShowTimer: ReturnType<typeof setTimeout> | null = null;
+let countryHideTimer: ReturnType<typeof setTimeout> | null = null;
+
+// debounce show/hide so brushing across borders (or reaching for the panel)
+// doesn't flicker: show after a short settle, hide after a grace window unless
+// the cursor has landed on the panel itself.
+function onCountryHover(id: number | null) {
+  if (countryShowTimer) clearTimeout(countryShowTimer);
+  if (countryHideTimer) clearTimeout(countryHideTimer);
+  if (id !== null) {
+    countryShowTimer = setTimeout(() => (hoverCountryId.value = id), 80);
+  } else {
+    countryHideTimer = setTimeout(() => {
+      if (!countryPanelHover.value) hoverCountryId.value = null;
+    }, 260);
+  }
+}
+function onCountryPanelEnter() {
+  if (countryHideTimer) clearTimeout(countryHideTimer);
+  countryPanelHover.value = true;
+}
+function onCountryPanelLeave() {
+  countryPanelHover.value = false;
+  hoverCountryId.value = null;
+}
+
+// only real when the hovered country actually holds people
+const countryInfo = computed(() => {
+  const id = hoverCountryId.value;
+  if (id === null) return null;
+  const idx = personCountries.value;
+  const ppl = idx.byCountry.get(id);
+  return ppl && ppl.length ? { name: idx.nameOf.get(id) ?? "", people: ppl } : null;
+});
+
 function onPinClick(id: number) {
   closeGeo();
   formMode.value = false;
+  hoverCountryId.value = null;
   people.select(id);
 }
 function onMapClick(pos: { lat: number; lng: number }) {
@@ -228,7 +287,11 @@ onMounted(async () => {
   if (!auth.user) await auth.fetchMe().catch(() => auth.logout());
   await Promise.all([people.fetchAll(), tags.fetchAll(), connections.fetchAll()]);
 });
-onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
+onBeforeUnmount(() => {
+  window.removeEventListener("keydown", onKeydown);
+  if (countryShowTimer) clearTimeout(countryShowTimer);
+  if (countryHideTimer) clearTimeout(countryHideTimer);
+});
 </script>
 
 <style scoped>

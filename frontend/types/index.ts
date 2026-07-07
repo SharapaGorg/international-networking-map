@@ -5,6 +5,16 @@ export interface ContactMethod {
   label: string | null;
 }
 
+export type PlaceKind = "birth" | "study";
+
+export interface Place {
+  id: number;
+  kind: PlaceKind;
+  lat: number;
+  lng: number;
+  label: string;
+}
+
 export interface Person {
   id: number;
   name: string;
@@ -15,6 +25,7 @@ export interface Person {
   lng: number;
   place_label: string;
   contacts: ContactMethod[];
+  places: Place[];
   tag_ids: number[];
   created_at: string;
   updated_at: string;

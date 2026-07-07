@@ -1,4 +1,4 @@
-import type { StyleSpecification } from "maplibre-gl";
+import type { StyleSpecification, ExpressionSpecification } from "maplibre-gl";
 
 /**
  * Custom cyberpunk basemap style over OpenFreeMap's free, keyless vector tiles
@@ -17,6 +17,19 @@ import type { StyleSpecification } from "maplibre-gl";
 const CYAN = "#22d3ee";
 const LAND = "#090e16";
 const WATER = "#04070d";
+
+/**
+ * One consistent label language instead of each place in its own native script.
+ * Prefer Russian, fall back to English, then the Latin transliteration
+ * (populated for ~everything), and finally the raw local name.
+ */
+const LABEL_NAME: ExpressionSpecification = [
+  "coalesce",
+  ["get", "name:ru"],
+  ["get", "name:en"],
+  ["get", "name:latin"],
+  ["get", "name"],
+];
 
 export const OPENFREEMAP_SOURCE = "openmaptiles";
 
@@ -120,7 +133,7 @@ export const mapStyle: StyleSpecification = {
       "source-layer": "place",
       filter: ["==", ["get", "class"], "country"],
       layout: {
-        "text-field": ["get", "name"],
+        "text-field": LABEL_NAME,
         "text-font": ["Noto Sans Bold"],
         "text-size": ["interpolate", ["linear"], ["zoom"], 2, 10, 5, 15],
         "text-letter-spacing": 0.22,
@@ -143,7 +156,7 @@ export const mapStyle: StyleSpecification = {
       filter: ["in", ["get", "class"], ["literal", ["city", "town", "village"]]],
       minzoom: 4,
       layout: {
-        "text-field": ["get", "name"],
+        "text-field": LABEL_NAME,
         "text-font": ["Noto Sans Regular"],
         // text-size is a layout property, so it can't react to feature-state;
         // the hover cue lives in paint (color + neon halo) below instead

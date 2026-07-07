@@ -24,6 +24,23 @@
       <label>Заметки<textarea v-model="notes" class="input" rows="3" placeholder="где познакомились, что важно помнить…" /></label>
 
       <div class="section">
+        <span class="eyebrow">Место рождения</span>
+        <PlacePicker v-model="birthplace" placeholder="город рождения…" color="#f5d90a" />
+      </div>
+
+      <div class="section">
+        <div class="row-head">
+          <span class="eyebrow">Учёба</span>
+          <button type="button" class="mini" title="Добавить место учёбы" @click="addStudy">+</button>
+        </div>
+        <p v-if="!studyPlaces.length" class="hint">Где учился — можно несколько мест.</p>
+        <div v-for="(_, i) in studyPlaces" :key="i" class="prow">
+          <PlacePicker v-model="studyPlaces[i]" placeholder="город учёбы…" color="#43e0a0" />
+          <button type="button" class="mini" title="Убрать" @click="studyPlaces.splice(i, 1)">×</button>
+        </div>
+      </div>
+
+      <div class="section">
         <div class="row-head">
           <span class="eyebrow">Контакты</span>
           <button type="button" class="mini" title="Добавить контакт" @click="addContact">+</button>
@@ -71,6 +88,7 @@
 </template>
 
 <script setup lang="ts">
+import PlacePicker, { type PlaceValue } from "~/components/PlacePicker.vue";
 import { useTagsStore } from "~/stores/tags";
 import type { Person } from "~/types";
 
@@ -84,13 +102,25 @@ const notes = ref(props.initial?.notes ?? "");
 const contacts = ref(props.initial ? props.initial.contacts.map((c) => ({ type: c.type, value: c.value, label: c.label })) : [] as { type: string; value: string; label?: string | null }[]);
 const selectedTags = ref<number[]>(props.initial ? [...props.initial.tag_ids] : []);
 
+// life places besides current residence (which stays on the map pin)
+const toValue = (p: { lat: number; lng: number; label: string }): PlaceValue => ({ lat: p.lat, lng: p.lng, label: p.label });
+const birthPlace = props.initial?.places.find((p) => p.kind === "birth");
+const birthplace = ref<PlaceValue | null>(birthPlace ? toValue(birthPlace) : null);
+const studyPlaces = ref<(PlaceValue | null)[]>(
+  props.initial?.places.filter((p) => p.kind === "study").map(toValue) ?? [],
+);
+
 function addContact() { contacts.value.push({ type: "telegram", value: "" }); }
+function addStudy() { studyPlaces.value.push(null); }
 function toggleTag(id: number) {
   const i = selectedTags.value.indexOf(id);
   if (i >= 0) selectedTags.value.splice(i, 1);
   else selectedTags.value.push(id);
 }
 function save() {
+  const places: { kind: "birth" | "study"; lat: number; lng: number; label: string }[] = [];
+  if (birthplace.value) places.push({ kind: "birth", ...birthplace.value });
+  for (const s of studyPlaces.value) if (s) places.push({ kind: "study", ...s });
   emit("save", {
     name: name.value,
     birthday: birthday.value || null,
@@ -99,6 +129,7 @@ function save() {
     lng: props.lng,
     place_label: props.placeLabel ?? props.initial?.place_label ?? "",
     contacts: contacts.value.filter((c) => c.value.trim()),
+    places,
     tag_ids: selectedTags.value,
   });
 }
@@ -177,6 +208,7 @@ label .input { text-transform: none; letter-spacing: normal; }
 .hint { margin: 0; font-size: 12px; color: var(--text-faint); }
 
 .crow { display: grid; grid-template-columns: 108px 1fr 30px; gap: 6px; }
+.prow { display: grid; grid-template-columns: 1fr 26px; gap: 6px; align-items: start; }
 .sel { padding: 7px 26px 7px 8px; font-family: var(--font-mono); font-size: 12px; }
 
 .mini {

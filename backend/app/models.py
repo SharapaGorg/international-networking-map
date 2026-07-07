@@ -16,6 +16,11 @@ class ContactType(str, Enum):
     other = "other"
 
 
+class PlaceKind(str, Enum):
+    birth = "birth"
+    study = "study"
+
+
 class User(SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
     email: str = Field(index=True, unique=True)
@@ -44,6 +49,19 @@ class ContactMethod(SQLModel, table=True):
     type: ContactType
     value: str
     label: str | None = None
+
+
+class Place(SQLModel, table=True):
+    """A point in a person's life besides where they live now: birthplace or a
+    place they studied. The person's current residence stays on Person.lat/lng."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    person_id: int = Field(index=True, foreign_key="person.id")
+    kind: PlaceKind
+    lat: float
+    lng: float
+    label: str = ""
+    ord: int = 0
 
 
 class Tag(SQLModel, table=True):

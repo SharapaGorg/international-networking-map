@@ -76,8 +76,13 @@ export const dataSources: Record<string, SourceSpecification> = {
   "zone-rims": { type: "geojson", data: EMPTY_FC },
   "zone-labels": { type: "geojson", data: EMPTY_FC },
   connections: { type: "geojson", data: EMPTY_FC },
+  origins: { type: "geojson", data: EMPTY_FC },
+  "origin-points": { type: "geojson", data: EMPTY_FC },
   people: { type: "geojson", data: EMPTY_FC },
 };
+
+/** Line colour by place kind: birthplace links are amber, study links are green. */
+const ORIGIN_COLOR: ExpressionSpecification = ["match", ["get", "kind"], "birth", "#f5d90a", "#43e0a0"];
 
 /** A layer plus where to insert it (`before` = keep it under the base labels). */
 export interface PlacedLayer {
@@ -169,13 +174,20 @@ export function dataLayers(): PlacedLayer[] {
       },
     },
     // -- connection lines: soft glow underlay + bright core (above labels) --
+    // `hl` per feature: "on" = incident to the selected person (bright cyan),
+    // "off" = dimmed while someone else is selected, else normal magenta.
     {
       layer: {
         id: "conn-glow",
         type: "line",
         source: "connections",
         layout: { "line-cap": "round" },
-        paint: { "line-color": "#e14bd6", "line-width": 5, "line-opacity": 0.1, "line-blur": 3 },
+        paint: {
+          "line-color": ["match", ["get", "hl"], "on", "#5eeaff", "#e14bd6"],
+          "line-width": ["match", ["get", "hl"], "on", 6, 5],
+          "line-opacity": ["match", ["get", "hl"], "on", 0.2, "off", 0.03, 0.1],
+          "line-blur": 3,
+        },
       },
     },
     {
@@ -184,7 +196,69 @@ export function dataLayers(): PlacedLayer[] {
         type: "line",
         source: "connections",
         layout: { "line-cap": "round" },
-        paint: { "line-color": "#e14bd6", "line-width": 1.4, "line-opacity": 0.55, "line-dasharray": [4, 6] },
+        paint: {
+          "line-color": ["match", ["get", "hl"], "on", "#5eeaff", "#e14bd6"],
+          "line-width": ["match", ["get", "hl"], "on", 2, 1.4],
+          "line-opacity": ["match", ["get", "hl"], "on", 0.85, "off", 0.1, 0.55],
+          "line-dasharray": [4, 6],
+        },
+      },
+    },
+    // -- selected person's life-places: dashed lines to birthplace / study --
+    {
+      layer: {
+        id: "origin-glow",
+        type: "line",
+        source: "origins",
+        layout: { "line-cap": "round" },
+        paint: { "line-color": ORIGIN_COLOR, "line-width": 5, "line-opacity": 0.14, "line-blur": 3 },
+      },
+    },
+    {
+      layer: {
+        id: "origin-core",
+        type: "line",
+        source: "origins",
+        layout: { "line-cap": "round" },
+        paint: { "line-color": ORIGIN_COLOR, "line-width": 1.6, "line-opacity": 0.85, "line-dasharray": [3, 4] },
+      },
+    },
+    // place markers: hollow ring + label, coloured by kind
+    {
+      layer: {
+        id: "origin-point",
+        type: "circle",
+        source: "origin-points",
+        paint: {
+          "circle-radius": 5,
+          "circle-color": "rgba(6,10,16,0.9)",
+          "circle-stroke-color": ORIGIN_COLOR,
+          "circle-stroke-width": 2,
+        },
+      },
+    },
+    {
+      layer: {
+        id: "origin-label",
+        type: "symbol",
+        source: "origin-points",
+        layout: {
+          "text-field": [
+            "concat",
+            ["match", ["get", "kind"], "birth", "родился: ", "учился: "],
+            ["get", "label"],
+          ],
+          "text-font": ["Noto Sans Regular"],
+          "text-size": 11,
+          "text-offset": [0, 1.2],
+          "text-anchor": "top",
+          "text-optional": true,
+        },
+        paint: {
+          "text-color": ORIGIN_COLOR,
+          "text-halo-color": "rgba(6,10,16,0.9)",
+          "text-halo-width": 1.4,
+        },
       },
     },
     // -- person pins: layered halos + interactive core (top) --

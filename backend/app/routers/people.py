@@ -8,7 +8,7 @@ from sqlmodel import Session, select
 from app.config import settings
 from app.db import get_session
 from app.deps import get_current_user
-from app.models import Connection, ContactMethod, Person, PersonTag, Tag, User
+from app.models import Connection, ContactMethod, Person, PersonTag, Place, PlaceKind, Tag, User
 from app.schemas import PersonIn, PersonOut, PersonUpdate
 
 router = APIRouter(prefix="/people", tags=["people"])
@@ -34,6 +34,9 @@ def _person_out(session: Session, person: Person) -> PersonOut:
     contacts = session.exec(
         select(ContactMethod).where(ContactMethod.person_id == person.id)
     ).all()
+    places = session.exec(
+        select(Place).where(Place.person_id == person.id).order_by(Place.ord, Place.id)
+    ).all()
     tag_ids = session.exec(
         select(PersonTag.tag_id).where(PersonTag.person_id == person.id)
     ).all()
@@ -49,6 +52,10 @@ def _person_out(session: Session, person: Person) -> PersonOut:
         contacts=[
             {"id": c.id, "type": c.type, "value": c.value, "label": c.label} for c in contacts
         ],
+        places=[
+            {"id": p.id, "kind": p.kind, "lat": p.lat, "lng": p.lng, "label": p.label}
+            for p in places
+        ],
         tag_ids=list(tag_ids),
         created_at=person.created_at,
         updated_at=person.updated_at,
@@ -63,6 +70,21 @@ def _set_contacts(session: Session, person_id: int, contacts) -> None:
         session.delete(c)
     for c in contacts:
         session.add(ContactMethod(person_id=person_id, type=c.type, value=c.value, label=c.label))
+
+
+def _set_places(session: Session, person_id: int, places) -> None:
+    existing = session.exec(select(Place).where(Place.person_id == person_id)).all()
+    for p in existing:
+        session.delete(p)
+    seen_birth = False
+    ordinal = 0
+    for p in places:
+        if p.kind == PlaceKind.birth:
+            if seen_birth:  # at most one birthplace
+                continue
+            seen_birth = True
+        session.add(Place(person_id=person_id, kind=p.kind, lat=p.lat, lng=p.lng, label=p.label, ord=ordinal))
+        ordinal += 1
 
 
 def _set_tags(session: Session, person_id: int, tag_ids: list[int]) -> None:
@@ -100,6 +122,7 @@ def create_person(
     session.commit()
     session.refresh(person)
     _set_contacts(session, person.id, data.contacts)
+    _set_places(session, person.id, data.places)
     _set_tags(session, person.id, _valid_tag_ids(session, data.tag_ids, user))
     session.commit()
     return _person_out(session, person)
@@ -128,6 +151,8 @@ def update_person(
             setattr(person, field, payload[field])
     if "contacts" in payload:
         _set_contacts(session, person.id, data.contacts)
+    if "places" in payload:
+        _set_places(session, person.id, data.places)
     if "tag_ids" in payload:
         _set_tags(session, person.id, _valid_tag_ids(session, data.tag_ids, user))
     person.updated_at = datetime.now(timezone.utc)
@@ -145,6 +170,7 @@ def delete_person(
 ):
     person = _owned_person(session, person_id, user)
     _set_contacts(session, person.id, [])
+    _set_places(session, person.id, [])
     _set_tags(session, person.id, [])
     for conn in session.exec(
         select(Connection).where(
