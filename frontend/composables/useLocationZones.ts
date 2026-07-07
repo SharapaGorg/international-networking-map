@@ -158,6 +158,30 @@ export function computeZones(people: ZonePerson[], thresholdKm = 50): LocationZo
   });
 }
 
+/**
+ * Approximate a geographic circle as a polygon ring for rendering on the map.
+ * Returns a GeoJSON-style ring: an array of `[lng, lat]` pairs, closed (first
+ * point repeated at the end). Uses an equirectangular offset — accurate enough
+ * for the small (<100 km) density zones and far cheaper than per-point geodesy.
+ */
+export function geoCircle(
+  lat: number,
+  lng: number,
+  radiusKm: number,
+  steps = 48,
+): [number, number][] {
+  const kmPerDegLat = 111.32;
+  const latR = radiusKm / kmPerDegLat;
+  const lngR = radiusKm / (kmPerDegLat * Math.cos((lat * Math.PI) / 180));
+  const ring: [number, number][] = [];
+  for (let i = 0; i < steps; i++) {
+    const t = (i / steps) * 2 * Math.PI;
+    ring.push([lng + lngR * Math.cos(t), lat + latR * Math.sin(t)]);
+  }
+  ring.push(ring[0]); // close the ring
+  return ring;
+}
+
 /** Reactive wrapper for components: zones recompute when people change. */
 export function useLocationZones(people: Ref<Person[]>, thresholdKm = 50) {
   return computed<LocationZone[]>(() => computeZones(people.value, thresholdKm));
