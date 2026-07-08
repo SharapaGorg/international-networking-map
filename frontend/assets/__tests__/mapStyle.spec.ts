@@ -40,46 +40,49 @@ describe("map style", () => {
   });
 });
 
-describe("cities read as places when zooming in (Task #8)", () => {
+describe("cities stand out by importance, villages don't clutter (Task #8)", () => {
   const layer = (id: string) => mapStyle.layers.find((l) => l.id === id);
 
-  it("draws an urban footprint fill from the landuse source-layer, ramped in by zoom", () => {
-    const l = layer("landuse-urban") as (typeof mapStyle.layers)[number] & {
+  it("marks cities with a node whose size follows place rank (major cities bigger)", () => {
+    const node = layer("city-node") as (typeof mapStyle.layers)[number] & {
       "source-layer"?: string;
       paint?: Record<string, unknown>;
+    };
+    expect(node).toBeTruthy();
+    expect(node.type).toBe("circle");
+    expect(node["source-layer"]).toBe("place");
+    // radius is driven by the importance rank, not a constant
+    expect(JSON.stringify(node.paint!["circle-radius"])).toContain("rank");
+  });
+
+  it("sizes city labels by importance so a major city dominates", () => {
+    const l = layer("label-city") as (typeof mapStyle.layers)[number] & {
+      filter?: unknown;
+      minzoom?: number;
+      layout?: Record<string, unknown>;
+    };
+    expect(l).toBeTruthy();
+    expect(l.minzoom).toBeLessThan(4); // important cities appear early
+    expect(JSON.stringify(l.filter)).toContain("city");
+    // text-size and collision priority both keyed off rank
+    expect(JSON.stringify(l.layout!["text-size"])).toContain("rank");
+    expect(JSON.stringify(l.layout!["symbol-sort-key"])).toContain("rank");
+  });
+
+  it("holds village/hamlet names back to deep zoom so a region view isn't buried", () => {
+    const l = layer("label-village") as (typeof mapStyle.layers)[number] & {
+      filter?: unknown;
       minzoom?: number;
     };
     expect(l).toBeTruthy();
-    expect(l.type).toBe("fill");
-    expect(l["source-layer"]).toBe("landuse");
-    // invisible far out, gently glowing once zoomed into a country
-    expect(l.minzoom).toBeLessThanOrEqual(7);
-    const op = JSON.stringify(l.paint!["fill-opacity"]);
-    expect(op).toContain("interpolate");
-    expect(op).toContain("zoom");
+    expect(l.minzoom).toBeGreaterThanOrEqual(10);
+    expect(JSON.stringify(l.filter)).toContain("village");
   });
 
-  it("draws faint dashed city/municipal boundaries (admin_level 6/8) from mid zoom", () => {
-    const l = layer("boundary-municipal") as (typeof mapStyle.layers)[number] & {
-      "source-layer"?: string;
-      filter?: unknown;
-      paint?: Record<string, unknown>;
-    };
-    expect(l).toBeTruthy();
-    expect(l.type).toBe("line");
-    expect(l["source-layer"]).toBe("boundary");
-    // filter targets county (6) and municipality (8) levels
-    const filter = JSON.stringify(l.filter);
-    expect(filter).toContain("admin_level");
-    expect(filter).toContain("6");
-    expect(filter).toContain("8");
-    expect(l.paint!["line-dasharray"]).toBeTruthy();
-  });
-
-  it("lets city labels appear sooner than before (label-city minzoom lowered below 4)", () => {
-    const l = layer("label-city") as (typeof mapStyle.layers)[number] & { minzoom?: number };
-    expect(l).toBeTruthy();
-    expect(l.minzoom).toBeLessThan(4);
+  it("drops the old landuse footprint and district admin borders entirely", () => {
+    expect(layer("landuse-urban")).toBeFalsy();
+    expect(layer("landuse-urban-outline")).toBeFalsy();
+    expect(layer("boundary-municipal")).toBeFalsy();
   });
 });
 

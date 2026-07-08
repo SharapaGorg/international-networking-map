@@ -31,6 +31,28 @@ const LABEL_NAME: ExpressionSpecification = [
   ["get", "name"],
 ];
 
+/**
+ * Place importance from OpenMapTiles: `rank` 1 = most important (Moscow is rank 1
+ * + capital), higher = less. Drives city-node size and label size so a major city
+ * dominates and a village stays a speck. Defaults to 8 when a feature lacks a rank.
+ */
+const PLACE_RANK: ExpressionSpecification = ["number", ["get", "rank"], 8];
+
+/** Capitals (Moscow) get a size bump so they read as the primary node. */
+const CAPITAL_BOOST: ExpressionSpecification = ["case", ["==", ["get", "capital"], 1], 1.45, 1];
+/** Importance→size multiplier for city nodes: rank 1 full, rank 14 a quarter. */
+const NODE_RANK_FACTOR: ExpressionSpecification = [
+  "interpolate", ["linear"], PLACE_RANK, 1, 1, 4, 0.68, 8, 0.42, 14, 0.24,
+];
+/** City colour by tier so places read as coloured and a capital pops: capital =
+ *  gold (Moscow), city = cyan, town = violet. */
+const CITY_TIER_COLOR: ExpressionSpecification = [
+  "case",
+  ["==", ["get", "capital"], 1], "#ffcf33",
+  ["==", ["get", "class"], "city"], "#22d3ee",
+  "#c77dff",
+];
+
 export const OPENFREEMAP_SOURCE = "openmaptiles";
 
 export const mapStyle: StyleSpecification = {
@@ -67,27 +89,9 @@ export const mapStyle: StyleSpecification = {
       filter: ["==", ["get", "class"], "wood"],
       paint: { "fill-color": "#0c1524", "fill-opacity": 0.5 },
     },
-    // urban footprint: built-up land reads as a soft neon patch as you zoom into
-    // a country, so cities are visible as *areas*, not just late-appearing names.
-    // Invisible far out; a gentle cyan-violet glow deepening from ~z7.
-    {
-      id: "landuse-urban",
-      type: "fill",
-      source: OPENFREEMAP_SOURCE,
-      "source-layer": "landuse",
-      filter: ["in", ["get", "class"], ["literal", ["residential", "commercial", "retail", "industrial"]]],
-      minzoom: 6,
-      paint: {
-        "fill-color": [
-          "match", ["get", "class"],
-          "residential", "#16273f",
-          "commercial", "#231d3a",
-          "retail", "#231d3a",
-          "#141b2b", // industrial + fallback: dimmer, cooler
-        ],
-        "fill-opacity": ["interpolate", ["linear"], ["zoom"], 7, 0, 10, 0.16, 14, 0.3],
-      },
-    },
+    // NB: no landuse "urban footprint" fill — it painted every settlement the
+    // same, so a village looked like Moscow. Cities are emphasised by IMPORTANCE
+    // instead (place rank), in the city-node + label layers near the top.
     // neon coastline: the outline of every water polygon, faintly lit cyan
     {
       id: "coastline",
@@ -143,24 +147,11 @@ export const mapStyle: StyleSpecification = {
         "line-dasharray": [2, 3],
       },
     },
-    // city / municipal borders (county = 6, municipality = 8): faint dotted lines
-    // that fade in from mid zoom, so a city's extent is legible as you close in.
-    {
-      id: "boundary-municipal",
-      type: "line",
-      source: OPENFREEMAP_SOURCE,
-      "source-layer": "boundary",
-      filter: ["in", ["get", "admin_level"], ["literal", [6, 8]]],
-      minzoom: 6,
-      paint: {
-        "line-color": "#22384a",
-        "line-opacity": ["interpolate", ["linear"], ["zoom"], 6, 0, 8, 0.28, 11, 0.42],
-        "line-width": ["interpolate", ["linear"], ["zoom"], 6, 0.3, 12, 0.8],
-        "line-dasharray": [1, 3],
-      },
-    },
+    // NB: OSM admin borders at admin_level 6/8 are city *districts* (районы), only
+    // in the tiles at extreme zoom — we don't draw them. Cities are emphasised by
+    // IMPORTANCE (place rank) via the city nodes + graded labels below.
 
-    // --- labels sit on top of the basemap; data layers are added above these ---
+    // --- labels + city nodes sit on top of the basemap; data layers go above ---
 
     // country names — spaced, faint, atmospheric
     {
@@ -184,34 +175,137 @@ export const mapStyle: StyleSpecification = {
         "text-opacity": ["interpolate", ["linear"], ["zoom"], 2, 0.55, 5, 0.8],
       },
     },
-    // city / town names — cyan with a soft neon halo; grow when hovered
+
+    // CITY NODE (glow): a neon halo whose size follows the place's importance, so
+    // Moscow (rank 1, capital) is a big bright node and a small town is a faint
+    // speck. THIS is what makes major cities stand out among the villages.
+    {
+      id: "city-node-glow",
+      type: "circle",
+      source: OPENFREEMAP_SOURCE,
+      "source-layer": "place",
+      filter: ["in", ["get", "class"], ["literal", ["city", "town"]]],
+      minzoom: 3.5,
+      paint: {
+        "circle-color": CITY_TIER_COLOR,
+        "circle-blur": 1,
+        "circle-opacity": ["interpolate", ["linear"], ["zoom"], 3.5, 0.22, 8, 0.4, 12, 0.5],
+        // zoom must stay the top-level interpolate input; rank/capital scale the
+        // per-zoom base radius inside each output stop.
+        "circle-radius": [
+          "interpolate", ["linear"], ["zoom"],
+          3.5, ["*", NODE_RANK_FACTOR, CAPITAL_BOOST, 4],
+          8, ["*", NODE_RANK_FACTOR, CAPITAL_BOOST, 8],
+          12, ["*", NODE_RANK_FACTOR, CAPITAL_BOOST, 15],
+        ],
+      },
+    },
+    // crisp bright core of the city node
+    {
+      id: "city-node",
+      type: "circle",
+      source: OPENFREEMAP_SOURCE,
+      "source-layer": "place",
+      filter: ["in", ["get", "class"], ["literal", ["city", "town"]]],
+      minzoom: 3.5,
+      paint: {
+        "circle-color": CITY_TIER_COLOR,
+        "circle-stroke-color": "#eafcff",
+        "circle-stroke-width": 0.6,
+        "circle-opacity": ["interpolate", ["linear"], ["zoom"], 3.5, 0.85, 6, 1],
+        "circle-radius": [
+          "interpolate", ["linear"], ["zoom"],
+          3.5, ["*", NODE_RANK_FACTOR, CAPITAL_BOOST, 1.6],
+          8, ["*", NODE_RANK_FACTOR, CAPITAL_BOOST, 3],
+          12, ["*", NODE_RANK_FACTOR, CAPITAL_BOOST, 5],
+        ],
+      },
+    },
+
+    // CITY names (class=city) — size scales with importance so Moscow dominates;
+    // symbol-sort-key = rank makes important cities win label collisions (minor
+    // ones drop out when crowded, reappearing as you zoom). Hover cue preserved.
     {
       id: "label-city",
       type: "symbol",
       source: OPENFREEMAP_SOURCE,
       "source-layer": "place",
-      filter: ["in", ["get", "class"], ["literal", ["city", "town", "village"]]],
+      filter: ["==", ["get", "class"], "city"],
       minzoom: 3.5,
       layout: {
         "text-field": LABEL_NAME,
-        "text-font": ["Noto Sans Regular"],
-        // text-size is a layout property, so it can't react to feature-state;
-        // the hover cue lives in paint (color + neon halo) below instead
-        "text-size": ["interpolate", ["linear"], ["zoom"], 3.5, 9.5, 10, 14],
+        "text-font": ["Noto Sans Bold"],
+        "symbol-sort-key": PLACE_RANK,
+        // top-level zoom interpolate; each stop is a rank-graded size so Moscow
+        // (rank 1) towers over a rank-14 city at every zoom.
+        "text-size": [
+          "interpolate", ["linear"], ["zoom"],
+          3.5, ["interpolate", ["linear"], PLACE_RANK, 1, 13.5, 4, 11, 8, 9.5, 14, 8],
+          8, ["interpolate", ["linear"], PLACE_RANK, 1, 18, 4, 15, 8, 12.5, 14, 10.5],
+          12, ["interpolate", ["linear"], PLACE_RANK, 1, 23, 4, 18, 8, 15, 14, 12.5],
+        ],
+        "text-offset": [0, 0.8],
+        "text-anchor": "top",
         "text-max-width": 8,
       },
       paint: {
         "text-color": [
-          "case", ["boolean", ["feature-state", "hover"], false], "#eafcff", "#a9d8e8",
+          "case",
+          ["boolean", ["feature-state", "hover"], false], "#eafcff",
+          ["==", ["get", "capital"], 1], "#ffe08a",
+          "#bfe6f4",
         ],
         "text-halo-color": [
           "case",
           ["boolean", ["feature-state", "hover"], false],
           "rgba(34,211,238,0.9)",
-          "rgba(4,7,13,0.9)",
+          "rgba(4,7,13,0.92)",
         ],
-        "text-halo-width": ["case", ["boolean", ["feature-state", "hover"], false], 2.2, 1.2],
+        "text-halo-width": ["case", ["boolean", ["feature-state", "hover"], false], 2.2, 1.3],
         "text-halo-blur": ["case", ["boolean", ["feature-state", "hover"], false], 2, 0],
+      },
+    },
+    // TOWN names — smaller, dimmer, appear only from mid zoom
+    {
+      id: "label-town",
+      type: "symbol",
+      source: OPENFREEMAP_SOURCE,
+      "source-layer": "place",
+      filter: ["==", ["get", "class"], "town"],
+      minzoom: 7,
+      layout: {
+        "text-field": LABEL_NAME,
+        "text-font": ["Noto Sans Regular"],
+        "symbol-sort-key": PLACE_RANK,
+        "text-size": ["interpolate", ["linear"], ["zoom"], 7, 9.5, 12, 12.5],
+        "text-max-width": 8,
+      },
+      paint: {
+        "text-color": "#89b6c9",
+        "text-halo-color": "rgba(4,7,13,0.9)",
+        "text-halo-width": 1.2,
+      },
+    },
+    // VILLAGE / HAMLET names — tiny, and only when you are zoomed right in, so a
+    // region view is never buried under micro-settlements.
+    {
+      id: "label-village",
+      type: "symbol",
+      source: OPENFREEMAP_SOURCE,
+      "source-layer": "place",
+      filter: ["in", ["get", "class"], ["literal", ["village", "hamlet"]]],
+      minzoom: 11,
+      layout: {
+        "text-field": LABEL_NAME,
+        "text-font": ["Noto Sans Regular"],
+        "symbol-sort-key": PLACE_RANK,
+        "text-size": ["interpolate", ["linear"], ["zoom"], 11, 9, 14, 11],
+        "text-max-width": 7,
+      },
+      paint: {
+        "text-color": "#5f7f8f",
+        "text-halo-color": "rgba(4,7,13,0.85)",
+        "text-halo-width": 1,
       },
     },
   ],
@@ -219,3 +313,11 @@ export const mapStyle: StyleSpecification = {
 
 /** Layer id above which country-highlight layers are inserted (kept under labels). */
 export const FIRST_LABEL_LAYER = "label-country";
+
+/**
+ * Layer id above which the big translucent app *fills* (country tint, density
+ * zones) are inserted, so they sit UNDER the basemap admin borders instead of
+ * washing them out. Anything drawn `before` this lands beneath every boundary
+ * line — the fix for "the country wash swallowed all the borders".
+ */
+export const FIRST_BOUNDARY_LAYER = "boundary-country";

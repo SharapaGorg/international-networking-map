@@ -1,9 +1,9 @@
 import type { LayerSpecification, SourceSpecification, ExpressionSpecification } from "maplibre-gl";
-import { OPENFREEMAP_SOURCE, FIRST_LABEL_LAYER } from "./map-style";
+import { OPENFREEMAP_SOURCE, FIRST_LABEL_LAYER, FIRST_BOUNDARY_LAYER } from "./map-style";
 
 /**
  * Static specs for the app's runtime map layers (country highlight, density
- * zones, connections, person pins). Kept separate from MapCanvas so they can be
+ * connections, person pins). Kept separate from MapCanvas so they can be
  * validated against the MapLibre style spec in a unit test — catching bad paint
  * expressions that would otherwise only blow up in the browser. The GeoJSON
  * *data* is filled in at runtime by MapCanvas; here every source starts empty.
@@ -72,9 +72,9 @@ export function countTintOpacity(): ExpressionSpecification {
 /** Runtime GeoJSON sources, keyed by id. Country polygons load from a static file. */
 export const dataSources: Record<string, SourceSpecification> = {
   countries: { type: "geojson", data: "/countries.geojson" },
-  zones: { type: "geojson", data: EMPTY_FC },
-  "zone-rims": { type: "geojson", data: EMPTY_FC },
-  "zone-labels": { type: "geojson", data: EMPTY_FC },
+  // real built-up footprints of every city ≥100k (Natural Earth urban areas
+  // joined to populated places), so cities have a true outline at any zoom.
+  cities: { type: "geojson", data: "/cities.geojson" },
   connections: { type: "geojson", data: EMPTY_FC },
   origins: { type: "geojson", data: EMPTY_FC },
   "origin-points": { type: "geojson", data: EMPTY_FC },
@@ -85,6 +85,20 @@ export const dataSources: Record<string, SourceSpecification> = {
 /** Line colour by place kind: birthplace links are amber, study links are green. */
 const ORIGIN_COLOR: ExpressionSpecification = ["match", ["get", "kind"], "birth", "#f5d90a", "#43e0a0"];
 
+/**
+ * City colour by population: cooler/dimmer for a ~100k town, heating through
+ * cyan→violet→magenta→gold as it grows, so a metropolis (Moscow ~12M) glows gold
+ * while a small city stays a faint teal. Reads off the `pop` property.
+ */
+const CITY_POP_COLOR: ExpressionSpecification = [
+  "interpolate", ["linear"], ["get", "pop"],
+  100000, "#178ba3",
+  750000, "#22d3ee",
+  3000000, "#7c5cff",
+  8000000, "#e14bd6",
+  15000000, "#ffcf33",
+];
+
 /** A layer plus where to insert it (`before` = keep it under the base labels). */
 export interface PlacedLayer {
   layer: LayerSpecification;
@@ -93,9 +107,10 @@ export interface PlacedLayer {
 
 export function dataLayers(): PlacedLayer[] {
   return [
-    // -- country highlight: whole-country neon wash, kept below base labels --
+    // -- country highlight: whole-country neon wash. Sits UNDER the basemap
+    //    admin borders (before boundary-country) so it never washes them out. --
     {
-      before: FIRST_LABEL_LAYER,
+      before: FIRST_BOUNDARY_LAYER,
       layer: {
         id: "country-fill",
         type: "fill",
@@ -129,48 +144,32 @@ export function dataLayers(): PlacedLayer[] {
         },
       },
     },
-    // -- density zones: layered haze fills + blurred rim, below base labels --
+    // -- city footprints (≥100k): real outline of each city, coloured by
+    //    population so a metropolis reads hotter than a mid-size town. Under the
+    //    base labels; visible at any zoom (small far out, filling in as you near). --
     {
       before: FIRST_LABEL_LAYER,
       layer: {
-        id: "zone-fill",
+        id: "city-area-fill",
         type: "fill",
-        source: "zones",
-        paint: { "fill-color": ["get", "color"], "fill-opacity": ["get", "opacity"] },
+        source: "cities",
+        paint: {
+          "fill-color": CITY_POP_COLOR,
+          "fill-opacity": ["interpolate", ["linear"], ["zoom"], 4, 0.12, 8, 0.22, 12, 0.3],
+        },
       },
     },
     {
       before: FIRST_LABEL_LAYER,
       layer: {
-        id: "zone-rim",
+        id: "city-area-outline",
         type: "line",
-        source: "zone-rims",
+        source: "cities",
         paint: {
-          "line-color": ["get", "color"],
-          "line-opacity": ["get", "opacity"],
-          "line-width": 1,
-          "line-blur": 3,
-          "line-dasharray": [1, 5],
-        },
-      },
-    },
-    // -- zone count badges (above base labels) --
-    {
-      layer: {
-        id: "zone-label",
-        type: "symbol",
-        source: "zone-labels",
-        layout: {
-          "text-field": ["get", "count"],
-          "text-font": ["Noto Sans Bold"],
-          "text-size": 11,
-          "text-offset": [0.9, -0.9],
-          "text-allow-overlap": true,
-        },
-        paint: {
-          "text-color": ["get", "color"],
-          "text-halo-color": "rgba(7,10,16,0.85)",
-          "text-halo-width": 1.6,
+          "line-color": CITY_POP_COLOR,
+          "line-opacity": ["interpolate", ["linear"], ["zoom"], 4, 0.5, 9, 0.8],
+          "line-width": ["interpolate", ["linear"], ["zoom"], 4, 0.6, 10, 1.6],
+          "line-blur": 0.3,
         },
       },
     },

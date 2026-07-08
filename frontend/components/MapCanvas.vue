@@ -8,7 +8,6 @@ import type { GeoJSONSource } from "maplibre-gl";
 import { usePeopleStore } from "~/stores/people";
 import { useTagsStore } from "~/stores/tags";
 import { useConnectionsStore } from "~/stores/connections";
-import { computeZones, geoCircle } from "~/composables/useLocationZones";
 import { computePersonCountries, loadCountryFeatures, type CountryFeature } from "~/composables/usePersonCountries";
 import { originLinesFC, originPointsFC } from "~/composables/useSelectionGeo";
 import { groupByCoord, stacksByMemberId, type PinStack } from "~/composables/usePinStacks";
@@ -110,63 +109,12 @@ function connectionsFC(): FC {
   return { type: "FeatureCollection", features };
 }
 
-// concentric haze rings mirror the old neon-density look, now as GPU fills that
-// scale geographically with zoom
-const RINGS = [
-  { scale: 1.0, key: "halo", base: 0.05, gain: 0.09 },
-  { scale: 0.55, key: "halo", base: 0.07, gain: 0.13 },
-  { scale: 0.26, key: "core", base: 0.08, gain: 0.22 },
-] as const;
-
-function zonesFC(): FC {
-  const features: GeoJSON.Feature[] = [];
-  for (const z of computeZones(people.people)) {
-    const t = z.intensity;
-    for (const r of RINGS) {
-      features.push({
-        type: "Feature",
-        geometry: { type: "Polygon", coordinates: [geoCircle(z.lat, z.lng, z.radiusKm * r.scale)] },
-        properties: { color: r.key === "core" ? z.core : z.halo, opacity: r.base + r.gain * t },
-      });
-    }
-  }
-  return { type: "FeatureCollection", features };
-}
-
-function zoneRimsFC(): FC {
-  const features: GeoJSON.Feature[] = [];
-  for (const z of computeZones(people.people)) {
-    features.push({
-      type: "Feature",
-      geometry: { type: "LineString", coordinates: geoCircle(z.lat, z.lng, z.radiusKm) },
-      properties: { color: z.halo, opacity: 0.12 + 0.22 * z.intensity },
-    });
-  }
-  return { type: "FeatureCollection", features };
-}
-
-function zoneLabelsFC(): FC {
-  const features: GeoJSON.Feature[] = [];
-  for (const z of computeZones(people.people)) {
-    if (z.count < 2) continue;
-    features.push({
-      type: "Feature",
-      geometry: { type: "Point", coordinates: [z.lng, z.lat] },
-      properties: { count: String(z.count), color: z.halo },
-    });
-  }
-  return { type: "FeatureCollection", features };
-}
-
 /** Push all app data into the map's sources. Cheap: no layers are recreated. */
 function syncData() {
   if (!ready || !map) return;
   stackById = stacksByMemberId(groupByCoord(people.people)); // pins → coord stacks (badge + tooltip + chooser)
   (map.getSource("people") as GeoJSONSource)?.setData(peopleFC());
   (map.getSource("pin-stacks") as GeoJSONSource)?.setData(stackBadgesFC());
-  (map.getSource("zones") as GeoJSONSource)?.setData(zonesFC());
-  (map.getSource("zone-rims") as GeoJSONSource)?.setData(zoneRimsFC());
-  (map.getSource("zone-labels") as GeoJSONSource)?.setData(zoneLabelsFC());
   syncSelectionGeo();
   applySelection();
   applyCountryCounts();
@@ -440,6 +388,13 @@ onMounted(() => {
   });
   map.touchZoomRotate.disableRotation();
 
+  // on-screen zoom buttons so you don't have to trackpad-scroll to zoom.
+  // bottom-left anchor, re-centered via CSS so neither side panel covers it.
+  map.addControl(
+    new maplibregl.NavigationControl({ showCompass: false, showZoom: true, visualizePitch: false }),
+    "bottom-left",
+  );
+
   map.on("load", () => {
     ready = true; // sources/layers below need this so syncData doesn't bail
     addDataLayers();
@@ -479,6 +434,32 @@ onBeforeUnmount(() => {
 }
 :deep(.maplibregl-ctrl-attrib a) { color: var(--text-dim); }
 :deep(.maplibregl-ctrl-attrib-button) { filter: invert(1) hue-rotate(180deg); opacity: 0.6; }
+
+/* keep the zoom control in the clear bottom-centre strip between the two side
+   panels, so neither the (always-on) left panel nor the right panel covers it */
+:deep(.maplibregl-ctrl-bottom-left) {
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: 18px;
+}
+/* zoom buttons: match the dark neon panel language */
+:deep(.maplibregl-ctrl-group) {
+  background: rgba(10, 14, 20, 0.82);
+  border: 1px solid var(--panel-border-strong);
+  border-radius: 9px;
+  box-shadow: 0 6px 20px rgba(3, 6, 12, 0.5), 0 0 14px rgba(34, 211, 238, 0.1);
+  backdrop-filter: blur(8px);
+  overflow: hidden;
+}
+:deep(.maplibregl-ctrl-group button) {
+  width: 32px;
+  height: 32px;
+  background: transparent;
+}
+:deep(.maplibregl-ctrl-group button + button) { border-top: 1px solid var(--panel-border); }
+:deep(.maplibregl-ctrl-group button:hover) { background: var(--neon-cyan-soft); }
+/* recolour the default black glyphs to cyan */
+:deep(.maplibregl-ctrl-group button .maplibregl-ctrl-icon) { filter: invert(1) hue-rotate(150deg) brightness(1.1); }
 
 /* pin tooltip */
 :deep(.pin-popup .maplibregl-popup-content) {
