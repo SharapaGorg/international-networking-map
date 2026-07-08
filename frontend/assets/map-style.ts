@@ -67,6 +67,27 @@ export const mapStyle: StyleSpecification = {
       filter: ["==", ["get", "class"], "wood"],
       paint: { "fill-color": "#0c1524", "fill-opacity": 0.5 },
     },
+    // urban footprint: built-up land reads as a soft neon patch as you zoom into
+    // a country, so cities are visible as *areas*, not just late-appearing names.
+    // Invisible far out; a gentle cyan-violet glow deepening from ~z7.
+    {
+      id: "landuse-urban",
+      type: "fill",
+      source: OPENFREEMAP_SOURCE,
+      "source-layer": "landuse",
+      filter: ["in", ["get", "class"], ["literal", ["residential", "commercial", "retail", "industrial"]]],
+      minzoom: 6,
+      paint: {
+        "fill-color": [
+          "match", ["get", "class"],
+          "residential", "#16273f",
+          "commercial", "#231d3a",
+          "retail", "#231d3a",
+          "#141b2b", // industrial + fallback: dimmer, cooler
+        ],
+        "fill-opacity": ["interpolate", ["linear"], ["zoom"], 7, 0, 10, 0.16, 14, 0.3],
+      },
+    },
     // neon coastline: the outline of every water polygon, faintly lit cyan
     {
       id: "coastline",
@@ -122,6 +143,22 @@ export const mapStyle: StyleSpecification = {
         "line-dasharray": [2, 3],
       },
     },
+    // city / municipal borders (county = 6, municipality = 8): faint dotted lines
+    // that fade in from mid zoom, so a city's extent is legible as you close in.
+    {
+      id: "boundary-municipal",
+      type: "line",
+      source: OPENFREEMAP_SOURCE,
+      "source-layer": "boundary",
+      filter: ["in", ["get", "admin_level"], ["literal", [6, 8]]],
+      minzoom: 6,
+      paint: {
+        "line-color": "#22384a",
+        "line-opacity": ["interpolate", ["linear"], ["zoom"], 6, 0, 8, 0.28, 11, 0.42],
+        "line-width": ["interpolate", ["linear"], ["zoom"], 6, 0.3, 12, 0.8],
+        "line-dasharray": [1, 3],
+      },
+    },
 
     // --- labels sit on top of the basemap; data layers are added above these ---
 
@@ -154,13 +191,13 @@ export const mapStyle: StyleSpecification = {
       source: OPENFREEMAP_SOURCE,
       "source-layer": "place",
       filter: ["in", ["get", "class"], ["literal", ["city", "town", "village"]]],
-      minzoom: 4,
+      minzoom: 3.5,
       layout: {
         "text-field": LABEL_NAME,
         "text-font": ["Noto Sans Regular"],
         // text-size is a layout property, so it can't react to feature-state;
         // the hover cue lives in paint (color + neon halo) below instead
-        "text-size": ["interpolate", ["linear"], ["zoom"], 4, 10, 10, 14],
+        "text-size": ["interpolate", ["linear"], ["zoom"], 3.5, 9.5, 10, 14],
         "text-max-width": 8,
       },
       paint: {

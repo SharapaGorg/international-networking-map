@@ -40,6 +40,49 @@ describe("map style", () => {
   });
 });
 
+describe("cities read as places when zooming in (Task #8)", () => {
+  const layer = (id: string) => mapStyle.layers.find((l) => l.id === id);
+
+  it("draws an urban footprint fill from the landuse source-layer, ramped in by zoom", () => {
+    const l = layer("landuse-urban") as (typeof mapStyle.layers)[number] & {
+      "source-layer"?: string;
+      paint?: Record<string, unknown>;
+      minzoom?: number;
+    };
+    expect(l).toBeTruthy();
+    expect(l.type).toBe("fill");
+    expect(l["source-layer"]).toBe("landuse");
+    // invisible far out, gently glowing once zoomed into a country
+    expect(l.minzoom).toBeLessThanOrEqual(7);
+    const op = JSON.stringify(l.paint!["fill-opacity"]);
+    expect(op).toContain("interpolate");
+    expect(op).toContain("zoom");
+  });
+
+  it("draws faint dashed city/municipal boundaries (admin_level 6/8) from mid zoom", () => {
+    const l = layer("boundary-municipal") as (typeof mapStyle.layers)[number] & {
+      "source-layer"?: string;
+      filter?: unknown;
+      paint?: Record<string, unknown>;
+    };
+    expect(l).toBeTruthy();
+    expect(l.type).toBe("line");
+    expect(l["source-layer"]).toBe("boundary");
+    // filter targets county (6) and municipality (8) levels
+    const filter = JSON.stringify(l.filter);
+    expect(filter).toContain("admin_level");
+    expect(filter).toContain("6");
+    expect(filter).toContain("8");
+    expect(l.paint!["line-dasharray"]).toBeTruthy();
+  });
+
+  it("lets city labels appear sooner than before (label-city minzoom lowered below 4)", () => {
+    const l = layer("label-city") as (typeof mapStyle.layers)[number] & { minzoom?: number };
+    expect(l).toBeTruthy();
+    expect(l.minzoom).toBeLessThan(4);
+  });
+});
+
 describe("country tint ramp (a fresh shade every 2 people, up to 40)", () => {
   // stops layout: ["interpolate", ["linear"], input, s0, v0, s1, v1, ...]
   const stopsOf = (expr: (number | string)[]) => {
