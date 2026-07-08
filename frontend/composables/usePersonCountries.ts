@@ -124,6 +124,10 @@ let cache: Promise<CountryFeature[]> | null = null;
  * the file can't be loaded (offline, etc.) so callers degrade gracefully.
  */
 export function loadCountryFeatures(): Promise<CountryFeature[]> {
+  // Relative fetch has no origin to resolve against on the server, and the
+  // polygons are only ever needed by the client-only map. Skip on SSR without
+  // caching, so the browser still fetches on hydration.
+  if (import.meta.server) return Promise.resolve([]);
   if (cache) return cache;
   cache = fetch("/countries.geojson")
     .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`countries.geojson: ${r.status}`))))

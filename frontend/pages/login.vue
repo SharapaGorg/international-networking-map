@@ -18,6 +18,13 @@
 </template>
 
 <script setup lang="ts">
+useSeoMeta({
+  title: "Вход",
+  description: "Войдите в network//map — вашу личную карту знакомых, городов и связей.",
+  ogTitle: "Вход · network//map",
+  robots: "index, follow",
+});
+
 const auth = useAuthStore();
 const email = ref("");
 const password = ref("");

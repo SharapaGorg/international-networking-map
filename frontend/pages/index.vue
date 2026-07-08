@@ -97,7 +97,6 @@
 </template>
 
 <script setup lang="ts">
-import MapCanvas from "~/components/MapCanvas.vue";
 import PersonPanel from "~/components/PersonPanel.vue";
 import PersonForm from "~/components/PersonForm.vue";
 import LeftPanel from "~/components/LeftPanel.vue";
@@ -111,12 +110,23 @@ import type { GeoResult, Person } from "~/types";
 
 definePageMeta({ middleware: "auth" });
 
+// The map itself is a private, authenticated workspace — keep it out of search
+// indexes. The public, indexable pages are /login and /register.
+useSeoMeta({
+  title: "Карта",
+  robots: "noindex, nofollow",
+});
+
+// MapCanvas is a client-only component (WebGL); Nuxt auto-imports it by name.
+// We only need the shape it exposes for the template ref.
+type MapCanvasExposed = { flyTo: (lat: number, lng: number, zoom?: number) => void };
+
 const people = usePeopleStore();
 const tags = useTagsStore();
 const connections = useConnectionsStore();
 const auth = useAuthStore();
 
-const mapRef = ref<InstanceType<typeof MapCanvas> | null>(null);
+const mapRef = ref<MapCanvasExposed | null>(null);
 const pendingPin = ref<{ lat: number; lng: number } | null>(null);
 const formMode = ref(false);
 const editing = ref<Person | null>(null);

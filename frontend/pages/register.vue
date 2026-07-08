@@ -19,6 +19,14 @@
 </template>
 
 <script setup lang="ts">
+useSeoMeta({
+  title: "Регистрация",
+  description:
+    "Создайте аккаунт в network//map и соберите людей, города и связи на одной интерактивной карте.",
+  ogTitle: "Регистрация · network//map",
+  robots: "index, follow",
+});
+
 const auth = useAuthStore();
 const name = ref("");
 const email = ref("");
