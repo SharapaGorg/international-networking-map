@@ -79,6 +79,7 @@ export const dataSources: Record<string, SourceSpecification> = {
   origins: { type: "geojson", data: EMPTY_FC },
   "origin-points": { type: "geojson", data: EMPTY_FC },
   people: { type: "geojson", data: EMPTY_FC },
+  "pin-stacks": { type: "geojson", data: EMPTY_FC },
 };
 
 /** Line colour by place kind: birthplace links are amber, study links are green. */
@@ -321,6 +322,29 @@ export function dataLayers(): PlacedLayer[] {
         type: "circle",
         source: "people",
         paint: { "circle-color": "#eaf9ff", "circle-radius": 1.8, "circle-opacity": 0.95 },
+      },
+    },
+    // stacked-pin count badge: one per point where 2+ people share coordinates,
+    // sitting up-right of the cluster so a crowd reads at a glance (source holds
+    // only multi-member stacks — see MapCanvas stackBadgesFC).
+    {
+      layer: {
+        id: "pin-stack-badge",
+        type: "symbol",
+        source: "pin-stacks",
+        layout: {
+          "text-field": ["get", "count"],
+          "text-font": ["Noto Sans Bold"],
+          "text-size": 10,
+          "text-offset": [1.1, -1.1],
+          "text-allow-overlap": true,
+          "text-ignore-placement": true,
+        },
+        paint: {
+          "text-color": "#031017",
+          "text-halo-color": "#5eeaff",
+          "text-halo-width": 2.2,
+        },
       },
     },
   ];

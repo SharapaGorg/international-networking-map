@@ -11,6 +11,8 @@ import { useConnectionsStore } from "~/stores/connections";
 import { computeZones, geoCircle } from "~/composables/useLocationZones";
 import { computePersonCountries, loadCountryFeatures, type CountryFeature } from "~/composables/usePersonCountries";
 import { originLinesFC, originPointsFC } from "~/composables/useSelectionGeo";
+import { groupByCoord, stacksByMemberId, type PinStack } from "~/composables/usePinStacks";
+import type { Person } from "~/types";
 import { mapStyle } from "~/assets/map-style";
 import { dataSources, dataLayers, OPENFREEMAP_SOURCE } from "~/assets/map-layers";
 
@@ -30,7 +32,13 @@ const mapEl = ref<HTMLDivElement | null>(null);
 let map: maplibregl.Map | null = null;
 let pendingMarker: maplibregl.Marker | null = null;
 let popup: maplibregl.Popup | null = null;
+let chooser: maplibregl.Popup | null = null;
 let ready = false;
+
+// people grouped by shared coordinate, so a pin holding several acquaintances
+// lists them all (tooltip) and lets the user pick one (chooser). Rebuilt in
+// syncData; `stackById` gives the stack for a hovered/clicked pin id.
+let stackById = new Map<number, PinStack<Person>>();
 
 // currently hovered feature ids, tracked so we can clear the previous one
 let hoverPin: number | null = null;
@@ -59,9 +67,29 @@ function peopleFC(): FC {
       type: "Feature",
       id: p.id,
       geometry: { type: "Point", coordinates: [p.lng, p.lat] },
-      properties: { color: tags.colorFor(p.tag_ids[0]) },
+      properties: { color: tags.colorFor(p.tag_ids[0]), stack: stackById.get(p.id)?.members.length ?? 1 },
     })),
   };
+}
+
+/**
+ * One badge point per coordinate shared by 2+ people, carrying the crowd size.
+ * `stackById` maps every member → its (shared) stack, so we dedupe on stack
+ * identity to emit each multi-member stack exactly once.
+ */
+function stackBadgesFC(): FC {
+  const seen = new Set<PinStack<Person>>();
+  const features: GeoJSON.Feature[] = [];
+  for (const s of stackById.values()) {
+    if (s.members.length < 2 || seen.has(s)) continue;
+    seen.add(s);
+    features.push({
+      type: "Feature",
+      geometry: { type: "Point", coordinates: [s.lng, s.lat] },
+      properties: { count: String(s.members.length) },
+    });
+  }
+  return { type: "FeatureCollection", features };
 }
 
 function connectionsFC(): FC {
@@ -133,7 +161,9 @@ function zoneLabelsFC(): FC {
 /** Push all app data into the map's sources. Cheap: no layers are recreated. */
 function syncData() {
   if (!ready || !map) return;
+  stackById = stacksByMemberId(groupByCoord(people.people)); // pins → coord stacks (badge + tooltip + chooser)
   (map.getSource("people") as GeoJSONSource)?.setData(peopleFC());
+  (map.getSource("pin-stacks") as GeoJSONSource)?.setData(stackBadgesFC());
   (map.getSource("zones") as GeoJSONSource)?.setData(zonesFC());
   (map.getSource("zone-rims") as GeoJSONSource)?.setData(zoneRimsFC());
   (map.getSource("zone-labels") as GeoJSONSource)?.setData(zoneLabelsFC());
@@ -245,8 +275,8 @@ function wireInteractions() {
       hoverPin = id;
     }
     map.getCanvas().style.cursor = "pointer";
-    const p = people.byId(id);
-    if (p) showPopup(p.lng, p.lat, p.name, p.place_label);
+    // don't fight the interactive chooser popup with a hover tooltip
+    if (!chooser) showStackPopup(id);
   });
   map.on("mouseleave", "people-core", () => {
     setHover({ source: "people" }, hoverPin, null);
@@ -254,9 +284,13 @@ function wireInteractions() {
     if (map) map.getCanvas().style.cursor = "";
     hidePopup();
   });
+  // click: a lone pin selects directly; a stack opens a chooser to pick who
   map.on("click", "people-core", (e) => {
     const id = e.features?.[0]?.id as number | undefined;
-    if (id !== undefined) emit("pin-click", id);
+    if (id === undefined) return;
+    const stack = stackById.get(id);
+    if (stack && stack.members.length > 1) openChooser(stack);
+    else emit("pin-click", id);
   });
 
   // empty-map click places a pin — but not when a pin itself was clicked
@@ -264,22 +298,77 @@ function wireInteractions() {
     if (!map) return;
     const hit = map.queryRenderedFeatures(e.point, { layers: ["people-core"] });
     if (hit.length) return;
+    closeChooser(); // clicking off the stack dismisses its picker
     emit("map-click", { lat: e.lngLat.lat, lng: e.lngLat.lng });
   });
 }
 
-function showPopup(lng: number, lat: number, name: string, place: string) {
+/** One person's name + optional place, as a tooltip row. */
+function personRow(p: Person, cls = "pt"): string {
+  return `<span class="${cls}-name">${escapeHtml(p.name)}</span>${
+    p.place_label ? `<span class="${cls}-place">${escapeHtml(p.place_label)}</span>` : ""
+  }`;
+}
+
+/**
+ * Hover tooltip for the pin under id. Lists every person sharing that point (a
+ * count header when there's a crowd) so a stacked pin no longer hides everyone
+ * but the top one.
+ */
+function showStackPopup(id: number) {
   if (!map) return;
-  const html = `<div class="pin-tip"><span class="pt-name">${escapeHtml(name)}</span>${
-    place ? `<span class="pt-place">${escapeHtml(place)}</span>` : ""
-  }</div>`;
+  const stack = stackById.get(id);
+  const members = stack?.members ?? (people.byId(id) ? [people.byId(id)!] : []);
+  if (!members.length) return;
+  const rows = members
+    .map((p) => `<div class="pin-tip">${personRow(p)}</div>`)
+    .join("");
+  const crowd = members.length > 1;
+  const head = crowd ? `<div class="pt-head">${members.length} человек здесь</div>` : "";
+  // crowds are only fully explorable via the click-chooser, so say so
+  const hint = crowd ? `<div class="pt-hint">нажмите, чтобы выбрать</div>` : "";
+  const [lng, lat] = [stack?.lng ?? members[0].lng, stack?.lat ?? members[0].lat];
   if (!popup) {
     popup = new maplibregl.Popup({ closeButton: false, closeOnClick: false, offset: 14, className: "pin-popup" });
   }
-  popup.setLngLat([lng, lat]).setHTML(html).addTo(map);
+  popup
+    .setLngLat([lng, lat])
+    .setHTML(`<div class="pin-tips">${head}<div class="pt-list">${rows}</div>${hint}</div>`)
+    .addTo(map);
 }
 function hidePopup() {
   popup?.remove();
+}
+
+/**
+ * Interactive picker for a stacked pin: a persistent popup listing everyone at
+ * the point; clicking a name selects that person. Dismissed by the ×, by
+ * picking someone, or when another stack is opened.
+ */
+function openChooser(stack: PinStack<Person>) {
+  if (!map) return;
+  hidePopup();
+  closeChooser();
+  const items = stack.members
+    .map((p) => `<button type="button" class="pc-item" data-id="${p.id}">${personRow(p, "pc")}</button>`)
+    .join("");
+  const html = `<div class="pin-chooser"><div class="pc-head">${stack.members.length} человек здесь — выберите</div>${items}</div>`;
+  chooser = new maplibregl.Popup({ closeButton: true, closeOnClick: false, offset: 16, className: "pin-chooser-popup" })
+    .setLngLat([stack.lng, stack.lat])
+    .setHTML(html)
+    .addTo(map);
+  chooser.on("close", () => (chooser = null));
+  chooser.getElement().querySelectorAll<HTMLElement>(".pc-item").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const pid = Number(btn.dataset.id);
+      closeChooser();
+      if (!Number.isNaN(pid)) emit("pin-click", pid);
+    });
+  });
+}
+function closeChooser() {
+  chooser?.remove();
+  chooser = null;
 }
 function escapeHtml(s: string) {
   return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
@@ -369,6 +458,7 @@ onBeforeUnmount(() => {
   stopDashAnim();
   document.removeEventListener("visibilitychange", onVisibility);
   popup?.remove();
+  closeChooser();
   pendingMarker?.remove();
   map?.remove();
   map = null;
@@ -400,9 +490,83 @@ onBeforeUnmount(() => {
   backdrop-filter: blur(8px);
 }
 :deep(.pin-popup .maplibregl-popup-tip) { display: none; }
-:deep(.pin-tip) { display: flex; flex-direction: column; gap: 2px; }
-:deep(.pt-name) { font-size: 12.5px; color: var(--text); font-weight: 600; }
-:deep(.pt-place) { font-family: var(--font-mono); font-size: 10px; color: var(--text-faint); }
+:deep(.pin-tips) { display: flex; flex-direction: column; gap: 6px; max-width: 240px; }
+/* only the rows scroll; header + hint stay pinned. overflow-x hidden or a set
+ * overflow-y silently promotes overflow-x to auto and long labels scroll sideways */
+:deep(.pt-list) { display: flex; flex-direction: column; gap: 7px; max-height: 232px; overflow-y: auto; overflow-x: hidden; }
+:deep(.pt-head) {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  color: var(--neon-cyan);
+  opacity: 0.85;
+}
+:deep(.pt-hint) {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+  padding-top: 5px;
+  border-top: 1px solid var(--panel-border);
+}
+/* separate stacked rows with a hairline so a crowd reads as a list */
+:deep(.pt-list .pin-tip + .pin-tip) { border-top: 1px solid var(--panel-border); padding-top: 6px; }
+:deep(.pin-tip) { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+:deep(.pt-name) { font-size: 12.5px; color: var(--text); font-weight: 600; overflow-wrap: anywhere; }
+:deep(.pt-place) { font-family: var(--font-mono); font-size: 10px; color: var(--text-faint); overflow-wrap: anywhere; }
+
+/* stacked-pin chooser: interactive list of everyone at one point */
+:deep(.pin-chooser-popup .maplibregl-popup-content) {
+  background: rgba(7, 10, 16, 0.9);
+  border: 1px solid var(--panel-border-strong);
+  border-radius: 10px;
+  padding: 9px 9px 7px;
+  box-shadow: 0 8px 26px rgba(3, 6, 12, 0.55), 0 0 16px rgba(34, 211, 238, 0.14);
+  backdrop-filter: blur(8px);
+}
+:deep(.pin-chooser-popup .maplibregl-popup-tip) { display: none; }
+:deep(.pin-chooser-popup .maplibregl-popup-close-button) {
+  color: var(--text-faint);
+  font-size: 16px;
+  padding: 0 5px;
+  background: none;
+  border: none;
+}
+:deep(.pin-chooser-popup .maplibregl-popup-close-button:hover) { color: var(--text); background: none; }
+:deep(.pin-chooser) { display: flex; flex-direction: column; gap: 3px; min-width: 184px; max-width: 240px; max-height: 260px; overflow-y: auto; overflow-x: hidden; }
+:deep(.pc-head) {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+  color: var(--neon-cyan);
+  opacity: 0.85;
+  padding: 0 4px 5px;
+}
+:deep(.pc-item) {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  min-width: 0;
+  text-align: left;
+  padding: 7px 8px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: background 0.14s, border-color 0.14s, transform 0.14s;
+}
+:deep(.pc-item:hover) {
+  background: var(--neon-cyan-soft);
+  border-color: rgba(34, 211, 238, 0.35);
+  transform: translateX(2px);
+}
+:deep(.pc-item:active) { transform: translateX(2px) scale(0.985); }
+:deep(.pc-name) { font-size: 12.5px; color: var(--text); font-weight: 600; overflow-wrap: anywhere; }
+:deep(.pc-place) { font-family: var(--font-mono); font-size: 10px; color: var(--text-faint); overflow-wrap: anywhere; }
 
 /* pending pin: pulsing magenta beacon */
 :deep(.pending-pin) { position: relative; width: 30px; height: 30px; }
