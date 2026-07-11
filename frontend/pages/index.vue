@@ -92,7 +92,18 @@
       @mouseleave="onCountryPanelLeave"
     />
 
-    <LeftPanel class="left-slot" @select="onPinClick" @add="startAdd" />
+    <div class="left-sheet" :class="{ open: peopleSheetOpen }">
+      <button
+        class="sheet-tab"
+        :aria-expanded="peopleSheetOpen"
+        aria-label="Список людей"
+        @click="peopleSheetOpen = !peopleSheetOpen"
+      >
+        <span class="grip" aria-hidden="true"></span>
+        <span class="tab-label">люди<b v-if="people.people.length">{{ people.people.length }}</b></span>
+      </button>
+      <LeftPanel class="sheet-body" @select="onPinClick" @add="startAdd" />
+    </div>
   </div>
 </template>
 
@@ -133,6 +144,10 @@ const editing = ref<Person | null>(null);
 const formLat = ref(0);
 const formLng = ref(0);
 const formPlace = ref("");
+
+// mobile: the people list is a bottom sheet; collapse it whenever a detail
+// sheet (person / form / country) takes over the bottom of the screen.
+const peopleSheetOpen = ref(false);
 
 const geoQuery = ref("");
 const geoResults = ref<GeoResult[]>([]);
@@ -178,6 +193,7 @@ function onCountryPanelLeave() {
 function onCountryClick(id: number) {
   if (formMode.value) return; // a click in add-mode is placing a pin, not browsing
   people.select(null);
+  peopleSheetOpen.value = false;
   pinnedCountryId.value = id;
 }
 function closeCountryPanel() {
@@ -199,6 +215,7 @@ function onPinClick(id: number) {
   formMode.value = false;
   hoverCountryId.value = null;
   pinnedCountryId.value = null;
+  peopleSheetOpen.value = false;
   people.select(id);
 }
 function onMapClick(pos: { lat: number; lng: number }) {
@@ -214,6 +231,7 @@ function startAdd() {
   editing.value = null;
   formLat.value = 0; formLng.value = 0; formPlace.value = "";
   pendingPin.value = null;
+  peopleSheetOpen.value = false;
   formMode.value = true;
 }
 function startEdit() {
@@ -287,6 +305,7 @@ function pickGeo(g: GeoResult) {
   formMode.value = true;
   editing.value = null;
   people.select(null);
+  peopleSheetOpen.value = false;
   closeGeo();
   geoResults.value = [];
   geoSuppress = true;
@@ -476,14 +495,18 @@ onBeforeUnmount(() => {
 }
 
 /* ----- side slots: both live strictly below the command bar zone ----- */
-.left-slot {
+.left-sheet {
   position: absolute;
   top: var(--topbar-zone);
   left: 16px;
   bottom: 16px;
   width: 272px;
   z-index: 10;
+  display: flex;
+  flex-direction: column;
 }
+.left-sheet .sheet-body { flex: 1; min-height: 0; }
+.sheet-tab { display: none; } /* the drag handle only exists on phones */
 
 .right-slot {
   position: absolute;
@@ -497,10 +520,126 @@ onBeforeUnmount(() => {
   overflow: hidden;
 }
 
-@media (max-width: 900px) {
-  .left-slot { width: 232px; }
+/* ----- tablet: keep the twin side panels, just narrower ----- */
+@media (max-width: 900px) and (min-width: 641px) {
+  .left-sheet { width: 232px; }
   .right-slot { width: min(340px, calc(100vw - 32px)); }
   .geo-input { width: 200px; }
   .geo-list, .geo-none { width: 300px; }
+}
+
+/* ----- phone: map is full-bleed; panels become bottom sheets ----- */
+@media (max-width: 640px) {
+  /* command bar spans the width; city search is the flexible hero */
+  .topbar {
+    left: 8px;
+    right: 8px;
+    transform: none;
+    max-width: none;
+    gap: 6px;
+    padding: 7px 8px;
+  }
+  .topbar .neon-btn { padding: 7px 10px; }
+  .search { flex: 1; min-width: 0; }
+  .geo-input { width: 100%; }
+  .geo-list, .geo-none { left: 0; right: 0; width: auto; }
+
+  /* people list → bottom sheet peeking a tap handle */
+  .left-sheet {
+    --tab-h: 46px;
+    top: auto;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: auto;
+    height: 74dvh;
+    z-index: 20;
+    background: var(--panel);
+    -webkit-backdrop-filter: blur(var(--blur));
+    backdrop-filter: blur(var(--blur));
+    border-top: 1px solid var(--panel-border-strong);
+    border-radius: 18px 18px 0 0;
+    box-shadow: 0 -12px 40px rgba(3, 6, 12, 0.55);
+    transform: translateY(calc(100% - var(--tab-h)));
+    transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .left-sheet.open { transform: translateY(0); }
+
+  .sheet-tab {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: var(--tab-h);
+    flex: none;
+    background: transparent;
+    border: none;
+    cursor: pointer;
+    color: var(--text-dim);
+    -webkit-tap-highlight-color: transparent;
+  }
+  .sheet-tab .grip {
+    position: absolute;
+    top: 8px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 40px;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--panel-border-strong);
+  }
+  .sheet-tab .tab-label {
+    display: flex;
+    align-items: baseline;
+    gap: 7px;
+    margin-top: 6px;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+  .sheet-tab .tab-label b { color: var(--neon-cyan); font-size: 11px; }
+
+  /* inside the sheet the panel drops its own glass — the sheet is the surface */
+  .left-sheet .sheet-body {
+    background: transparent;
+    border: none;
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    border-radius: 0;
+    padding-bottom: calc(12px + env(safe-area-inset-bottom));
+  }
+
+  /* detail (person / form / country) → sheet sliding up over the map */
+  .right-slot {
+    top: auto;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: auto;
+    max-height: min(86dvh, calc(100dvh - 56px));
+    z-index: 24;
+    padding-top: 12px;
+    padding-bottom: env(safe-area-inset-bottom);
+    border-radius: 18px 18px 0 0;
+    animation: sheet-up 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .right-slot::before {
+    content: "";
+    position: absolute;
+    top: 8px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 40px;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--panel-border-strong);
+    z-index: 1;
+  }
+  @keyframes sheet-up {
+    from { transform: translateY(100%); opacity: 0.6; }
+    to { transform: translateY(0); opacity: 1; }
+  }
 }
 </style>
