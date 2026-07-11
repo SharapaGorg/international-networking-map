@@ -21,6 +21,15 @@ export const useAuthStore = defineStore("auth", {
         else localStorage.removeItem(TOKEN_KEY);
       }
     },
+    // Under SSR the store hydrates from the server payload (token null, since
+    // localStorage is client-only), overriding the state initialiser. Call this
+    // on the client to re-read the persisted token — see plugins/auth.client.ts.
+    hydrateFromStorage() {
+      if (hasStorage()) {
+        const t = localStorage.getItem(TOKEN_KEY);
+        if (t) this.token = t;
+      }
+    },
     async login(email: string, password: string) {
       const res = await api<{ access_token: string }>("/auth/login", {
         method: "POST",

@@ -374,9 +374,9 @@ watch(
   },
 );
 
-onMounted(() => {
+function initMap(container: HTMLElement) {
   map = new maplibregl.Map({
-    container: mapEl.value as HTMLElement,
+    container,
     style: mapStyle,
     center: [10, 30],
     zoom: 2.2,
@@ -406,6 +406,23 @@ onMounted(() => {
     });
     startDashAnim();
     document.addEventListener("visibilitychange", onVisibility);
+  });
+}
+
+onMounted(() => {
+  // On a hard refresh the page hydrates via SSR and this client-only component's
+  // template ref can attach a tick after onMounted — constructing the WebGL map
+  // with a null container throws "container must be a String or HTMLElement".
+  // Init immediately if the element is ready, otherwise as soon as it appears.
+  if (mapEl.value) {
+    initMap(mapEl.value);
+    return;
+  }
+  const stop = watch(mapEl, (el) => {
+    if (el) {
+      stop();
+      initMap(el);
+    }
   });
 });
 
