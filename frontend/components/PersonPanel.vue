@@ -96,7 +96,11 @@ const connectTarget = ref<number | null>(null);
 const connectLabel = ref("");
 
 const personConnections = computed(() => connections.forPerson(props.person.id));
-const others = computed(() => people.people.filter((p) => p.id !== props.person.id));
+// don't offer people who are already connected — avoids duplicate connections
+const connectedIds = computed(() => new Set(personConnections.value.map(otherId)));
+const others = computed(() =>
+  people.people.filter((p) => p.id !== props.person.id && !connectedIds.value.has(p.id)),
+);
 
 function tagName(tid: number) { return tags.tags.find((t) => t.id === tid)?.name ?? ""; }
 function otherId(c: Connection) {

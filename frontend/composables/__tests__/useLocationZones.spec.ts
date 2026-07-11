@@ -5,6 +5,7 @@ import {
   zoneIntensity,
   zoneRadiusKm,
   zoneColors,
+  geoCircle,
 } from "../useLocationZones";
 
 const P = (id: number, lat: number, lng: number, place_label = "") => ({ id, lat, lng, place_label });
@@ -81,5 +82,35 @@ describe("useLocationZones clustering + intensity", () => {
 
   it("handles empty input", () => {
     expect(computeZones([], 50)).toEqual([]);
+  });
+});
+
+describe("geoCircle", () => {
+  it("returns a closed ring of [lng, lat] points", () => {
+    const ring = geoCircle(0, 0, 50, 32);
+    expect(ring).toHaveLength(33); // steps + closing point
+    expect(ring[0]).toEqual(ring[ring.length - 1]);
+    // GeoJSON order is [lng, lat]; centered on the origin the ring straddles it
+    const lngs = ring.map((p) => p[0]);
+    const lats = ring.map((p) => p[1]);
+    expect(Math.min(...lngs)).toBeLessThan(0);
+    expect(Math.max(...lngs)).toBeGreaterThan(0);
+    expect(Math.min(...lats)).toBeLessThan(0);
+    expect(Math.max(...lats)).toBeGreaterThan(0);
+  });
+
+  it("spans roughly 2*radius in latitude and widens longitude with latitude", () => {
+    const r = 50;
+    const degLat = r / 111.32;
+    const eq = geoCircle(0, 0, r, 64);
+    const eqLatSpan = Math.max(...eq.map((p) => p[1])) - Math.min(...eq.map((p) => p[1]));
+    expect(eqLatSpan).toBeCloseTo(2 * degLat, 4);
+
+    // at 60°N a degree of longitude is ~half a degree at the equator, so the
+    // ring must be about twice as wide in degrees to cover the same km
+    const north = geoCircle(60, 0, r, 64);
+    const eqLngSpan = Math.max(...eq.map((p) => p[0])) - Math.min(...eq.map((p) => p[0]));
+    const nLngSpan = Math.max(...north.map((p) => p[0])) - Math.min(...north.map((p) => p[0]));
+    expect(nLngSpan).toBeGreaterThan(eqLngSpan * 1.8);
   });
 });

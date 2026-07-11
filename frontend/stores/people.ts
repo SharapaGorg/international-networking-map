@@ -10,6 +10,7 @@ interface PersonPayload {
   lng: number;
   place_label?: string;
   contacts?: { type: string; value: string; label?: string | null }[];
+  places?: { kind: "birth" | "study"; lat: number; lng: number; label?: string }[];
   tag_ids?: number[];
 }
 

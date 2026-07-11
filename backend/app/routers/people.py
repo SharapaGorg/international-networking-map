@@ -8,10 +8,24 @@ from sqlmodel import Session, select
 from app.config import settings
 from app.db import get_session
 from app.deps import get_current_user
-from app.models import Connection, ContactMethod, Person, PersonTag, Tag, User
+from app.models import Connection, ContactMethod, Person, PersonTag, Place, PlaceKind, Tag, User
 from app.schemas import PersonIn, PersonOut, PersonUpdate
 
 router = APIRouter(prefix="/people", tags=["people"])
+
+_IMAGE_SIGNATURES = (
+    b"\x89PNG\r\n\x1a\n",  # png
+    b"\xff\xd8\xff",       # jpeg
+    b"GIF87a",
+    b"GIF89a",
+)
+
+
+def _looks_like_image(data: bytes) -> bool:
+    # trust the bytes, not the filename: a .png full of executable is still rejected
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return True
+    return any(data.startswith(sig) for sig in _IMAGE_SIGNATURES)
 
 
 def _owned_person(session: Session, person_id: int, user: User) -> Person:
@@ -34,6 +48,9 @@ def _person_out(session: Session, person: Person) -> PersonOut:
     contacts = session.exec(
         select(ContactMethod).where(ContactMethod.person_id == person.id)
     ).all()
+    places = session.exec(
+        select(Place).where(Place.person_id == person.id).order_by(Place.ord, Place.id)
+    ).all()
     tag_ids = session.exec(
         select(PersonTag.tag_id).where(PersonTag.person_id == person.id)
     ).all()
@@ -49,6 +66,10 @@ def _person_out(session: Session, person: Person) -> PersonOut:
         contacts=[
             {"id": c.id, "type": c.type, "value": c.value, "label": c.label} for c in contacts
         ],
+        places=[
+            {"id": p.id, "kind": p.kind, "lat": p.lat, "lng": p.lng, "label": p.label}
+            for p in places
+        ],
         tag_ids=list(tag_ids),
         created_at=person.created_at,
         updated_at=person.updated_at,
@@ -63,6 +84,21 @@ def _set_contacts(session: Session, person_id: int, contacts) -> None:
         session.delete(c)
     for c in contacts:
         session.add(ContactMethod(person_id=person_id, type=c.type, value=c.value, label=c.label))
+
+
+def _set_places(session: Session, person_id: int, places) -> None:
+    existing = session.exec(select(Place).where(Place.person_id == person_id)).all()
+    for p in existing:
+        session.delete(p)
+    seen_birth = False
+    ordinal = 0
+    for p in places:
+        if p.kind == PlaceKind.birth:
+            if seen_birth:  # at most one birthplace
+                continue
+            seen_birth = True
+        session.add(Place(person_id=person_id, kind=p.kind, lat=p.lat, lng=p.lng, label=p.label, ord=ordinal))
+        ordinal += 1
 
 
 def _set_tags(session: Session, person_id: int, tag_ids: list[int]) -> None:
@@ -100,6 +136,7 @@ def create_person(
     session.commit()
     session.refresh(person)
     _set_contacts(session, person.id, data.contacts)
+    _set_places(session, person.id, data.places)
     _set_tags(session, person.id, _valid_tag_ids(session, data.tag_ids, user))
     session.commit()
     return _person_out(session, person)
@@ -126,9 +163,12 @@ def update_person(
     for field in ("name", "birthday", "notes", "lat", "lng", "place_label"):
         if field in payload:
             setattr(person, field, payload[field])
-    if "contacts" in payload:
+    # explicit null (contacts: null) is a no-op, not a crash; send [] to clear
+    if payload.get("contacts") is not None:
         _set_contacts(session, person.id, data.contacts)
-    if "tag_ids" in payload:
+    if payload.get("places") is not None:
+        _set_places(session, person.id, data.places)
+    if payload.get("tag_ids") is not None:
         _set_tags(session, person.id, _valid_tag_ids(session, data.tag_ids, user))
     person.updated_at = datetime.now(timezone.utc)
     session.add(person)
@@ -145,6 +185,7 @@ def delete_person(
 ):
     person = _owned_person(session, person_id, user)
     _set_contacts(session, person.id, [])
+    _set_places(session, person.id, [])
     _set_tags(session, person.id, [])
     for conn in session.exec(
         select(Connection).where(
@@ -167,11 +208,17 @@ def upload_avatar(
     ext = os.path.splitext(file.filename or "")[1].lower() or ".png"
     if ext not in {".png", ".jpg", ".jpeg", ".webp", ".gif"}:
         raise HTTPException(status_code=400, detail="Unsupported file type")
+    # read at most the cap + 1 byte so an oversized upload is rejected, not buffered whole
+    data = file.file.read(settings.max_avatar_bytes + 1)
+    if len(data) > settings.max_avatar_bytes:
+        raise HTTPException(status_code=413, detail="Avatar too large")
+    if not _looks_like_image(data):
+        raise HTTPException(status_code=400, detail="File is not a valid image")
     fname = f"{uuid.uuid4().hex}{ext}"
     os.makedirs(settings.upload_dir, exist_ok=True)
     dest = os.path.join(settings.upload_dir, fname)
     with open(dest, "wb") as out:
-        out.write(file.file.read())
+        out.write(data)
     person.avatar_path = f"/uploads/{fname}"
     session.add(person)
     session.commit()

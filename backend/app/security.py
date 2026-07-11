@@ -2,7 +2,7 @@ from datetime import datetime, timedelta, timezone
 
 import jwt
 from argon2 import PasswordHasher
-from argon2.exceptions import VerifyMismatchError
+from argon2.exceptions import InvalidHashError, VerificationError
 
 from app.config import settings
 
@@ -17,7 +17,8 @@ def hash_password(pw: str) -> str:
 def verify_password(pw: str, hashed: str) -> bool:
     try:
         return _ph.verify(hashed, pw)
-    except VerifyMismatchError:
+    except (VerificationError, InvalidHashError):
+        # wrong password, or a malformed/garbage stored hash — both are "not verified"
         return False
 
 

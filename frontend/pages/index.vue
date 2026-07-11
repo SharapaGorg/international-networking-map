@@ -1,6 +1,13 @@
 <template>
   <div class="app">
-    <MapCanvas ref="mapRef" :pending-pin="pendingPin" @pin-click="onPinClick" @map-click="onMapClick" />
+    <MapCanvas
+      ref="mapRef"
+      :pending-pin="pendingPin"
+      @pin-click="onPinClick"
+      @map-click="onMapClick"
+      @country-hover="onCountryHover"
+      @country-click="onCountryClick"
+    />
     <div class="vignette" aria-hidden="true"></div>
 
     <div class="topbar glass">
@@ -72,36 +79,75 @@
       @edit="startEdit"
       @deleted="people.select(null)"
     />
+    <!-- transient: only surfaces when the slot is otherwise idle (no form, no selection) -->
+    <CountryPanel
+      v-else-if="countryInfo"
+      :name="countryInfo.name"
+      :people="countryInfo.people"
+      :pinned="pinnedCountryId !== null"
+      class="right-slot"
+      @select="onPinClick"
+      @close="closeCountryPanel"
+      @mouseenter="onCountryPanelEnter"
+      @mouseleave="onCountryPanelLeave"
+    />
 
-    <LeftPanel class="left-slot" @select="onPinClick" @add="startAdd" />
+    <div class="left-sheet" :class="{ open: peopleSheetOpen }">
+      <button
+        class="sheet-tab"
+        :aria-expanded="peopleSheetOpen"
+        aria-label="Список людей"
+        @click="peopleSheetOpen = !peopleSheetOpen"
+      >
+        <span class="grip" aria-hidden="true"></span>
+        <span class="tab-label">люди<b v-if="people.people.length">{{ people.people.length }}</b></span>
+      </button>
+      <LeftPanel class="sheet-body" @select="onPinClick" @add="startAdd" />
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import MapCanvas from "~/components/MapCanvas.vue";
 import PersonPanel from "~/components/PersonPanel.vue";
 import PersonForm from "~/components/PersonForm.vue";
 import LeftPanel from "~/components/LeftPanel.vue";
+import CountryPanel from "~/components/CountryPanel.vue";
 import { usePeopleStore } from "~/stores/people";
 import { useTagsStore } from "~/stores/tags";
 import { useConnectionsStore } from "~/stores/connections";
+import { usePersonCountries } from "~/composables/usePersonCountries";
 import { api } from "~/lib/api";
 import type { GeoResult, Person } from "~/types";
 
 definePageMeta({ middleware: "auth" });
+
+// The map itself is a private, authenticated workspace — keep it out of search
+// indexes. The public, indexable pages are /login and /register.
+useSeoMeta({
+  title: "Карта",
+  robots: "noindex, nofollow",
+});
+
+// MapCanvas is a client-only component (WebGL); Nuxt auto-imports it by name.
+// We only need the shape it exposes for the template ref.
+type MapCanvasExposed = { flyTo: (lat: number, lng: number, zoom?: number) => void };
 
 const people = usePeopleStore();
 const tags = useTagsStore();
 const connections = useConnectionsStore();
 const auth = useAuthStore();
 
-const mapRef = ref<InstanceType<typeof MapCanvas> | null>(null);
+const mapRef = ref<MapCanvasExposed | null>(null);
 const pendingPin = ref<{ lat: number; lng: number } | null>(null);
 const formMode = ref(false);
 const editing = ref<Person | null>(null);
 const formLat = ref(0);
 const formLng = ref(0);
 const formPlace = ref("");
+
+// mobile: the people list is a bottom sheet; collapse it whenever a detail
+// sheet (person / form / country) takes over the bottom of the screen.
+const peopleSheetOpen = ref(false);
 
 const geoQuery = ref("");
 const geoResults = ref<GeoResult[]>([]);
@@ -112,9 +158,64 @@ const geoEmpty = ref(false);
 let geoTimer: ReturnType<typeof setTimeout> | null = null;
 let geoSuppress = false; // don't re-search right after picking a result
 
+/* ---- country hover → list who lives there (Task #2) ---- */
+
+const personCountries = usePersonCountries(computed(() => people.people));
+const hoverCountryId = ref<number | null>(null);
+const pinnedCountryId = ref<number | null>(null); // set by clicking a country; stays until closed
+const countryPanelHover = ref(false);
+let countryShowTimer: ReturnType<typeof setTimeout> | null = null;
+let countryHideTimer: ReturnType<typeof setTimeout> | null = null;
+
+// debounce show/hide so brushing across borders (or reaching for the panel)
+// doesn't flicker: show after a short settle, hide after a grace window unless
+// the cursor has landed on the panel itself.
+function onCountryHover(id: number | null) {
+  if (countryShowTimer) clearTimeout(countryShowTimer);
+  if (countryHideTimer) clearTimeout(countryHideTimer);
+  if (id !== null) {
+    countryShowTimer = setTimeout(() => (hoverCountryId.value = id), 80);
+  } else {
+    countryHideTimer = setTimeout(() => {
+      if (!countryPanelHover.value) hoverCountryId.value = null;
+    }, 260);
+  }
+}
+function onCountryPanelEnter() {
+  if (countryHideTimer) clearTimeout(countryHideTimer);
+  countryPanelHover.value = true;
+}
+function onCountryPanelLeave() {
+  countryPanelHover.value = false;
+  hoverCountryId.value = null; // a pinned country stays via pinnedCountryId
+}
+// click pins the panel open on that country until closed
+function onCountryClick(id: number) {
+  if (formMode.value) return; // a click in add-mode is placing a pin, not browsing
+  people.select(null);
+  peopleSheetOpen.value = false;
+  pinnedCountryId.value = id;
+}
+function closeCountryPanel() {
+  pinnedCountryId.value = null;
+  hoverCountryId.value = null;
+}
+
+// pinned country wins over hover; only real when it actually holds people
+const countryInfo = computed(() => {
+  const id = pinnedCountryId.value ?? hoverCountryId.value;
+  if (id === null) return null;
+  const idx = personCountries.value;
+  const ppl = idx.byCountry.get(id);
+  return ppl && ppl.length ? { name: idx.nameOf.get(id) ?? "", people: ppl } : null;
+});
+
 function onPinClick(id: number) {
   closeGeo();
   formMode.value = false;
+  hoverCountryId.value = null;
+  pinnedCountryId.value = null;
+  peopleSheetOpen.value = false;
   people.select(id);
 }
 function onMapClick(pos: { lat: number; lng: number }) {
@@ -130,6 +231,7 @@ function startAdd() {
   editing.value = null;
   formLat.value = 0; formLng.value = 0; formPlace.value = "";
   pendingPin.value = null;
+  peopleSheetOpen.value = false;
   formMode.value = true;
 }
 function startEdit() {
@@ -203,6 +305,7 @@ function pickGeo(g: GeoResult) {
   formMode.value = true;
   editing.value = null;
   people.select(null);
+  peopleSheetOpen.value = false;
   closeGeo();
   geoResults.value = [];
   geoSuppress = true;
@@ -221,6 +324,7 @@ function onKeydown(e: KeyboardEvent) {
   if (geoOpen.value) { closeGeo(); return; }
   if (formMode.value) closeForm();
   else if (people.selectedId !== null) people.select(null);
+  else if (pinnedCountryId.value !== null) closeCountryPanel();
 }
 
 onMounted(async () => {
@@ -228,7 +332,11 @@ onMounted(async () => {
   if (!auth.user) await auth.fetchMe().catch(() => auth.logout());
   await Promise.all([people.fetchAll(), tags.fetchAll(), connections.fetchAll()]);
 });
-onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
+onBeforeUnmount(() => {
+  window.removeEventListener("keydown", onKeydown);
+  if (countryShowTimer) clearTimeout(countryShowTimer);
+  if (countryHideTimer) clearTimeout(countryHideTimer);
+});
 </script>
 
 <style scoped>
@@ -387,14 +495,18 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
 }
 
 /* ----- side slots: both live strictly below the command bar zone ----- */
-.left-slot {
+.left-sheet {
   position: absolute;
   top: var(--topbar-zone);
   left: 16px;
   bottom: 16px;
   width: 272px;
   z-index: 10;
+  display: flex;
+  flex-direction: column;
 }
+.left-sheet .sheet-body { flex: 1; min-height: 0; }
+.sheet-tab { display: none; } /* the drag handle only exists on phones */
 
 .right-slot {
   position: absolute;
@@ -408,10 +520,126 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
   overflow: hidden;
 }
 
-@media (max-width: 900px) {
-  .left-slot { width: 232px; }
+/* ----- tablet: keep the twin side panels, just narrower ----- */
+@media (max-width: 900px) and (min-width: 641px) {
+  .left-sheet { width: 232px; }
   .right-slot { width: min(340px, calc(100vw - 32px)); }
   .geo-input { width: 200px; }
   .geo-list, .geo-none { width: 300px; }
+}
+
+/* ----- phone: map is full-bleed; panels become bottom sheets ----- */
+@media (max-width: 640px) {
+  /* command bar spans the width; city search is the flexible hero */
+  .topbar {
+    left: 8px;
+    right: 8px;
+    transform: none;
+    max-width: none;
+    gap: 6px;
+    padding: 7px 8px;
+  }
+  .topbar .neon-btn { padding: 7px 10px; }
+  .search { flex: 1; min-width: 0; }
+  .geo-input { width: 100%; }
+  .geo-list, .geo-none { left: 0; right: 0; width: auto; }
+
+  /* people list → bottom sheet peeking a tap handle */
+  .left-sheet {
+    --tab-h: 46px;
+    top: auto;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: auto;
+    height: 74dvh;
+    z-index: 20;
+    background: var(--panel);
+    -webkit-backdrop-filter: blur(var(--blur));
+    backdrop-filter: blur(var(--blur));
+    border-top: 1px solid var(--panel-border-strong);
+    border-radius: 18px 18px 0 0;
+    box-shadow: 0 -12px 40px rgba(3, 6, 12, 0.55);
+    transform: translateY(calc(100% - var(--tab-h)));
+    transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .left-sheet.open { transform: translateY(0); }
+
+  .sheet-tab {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: var(--tab-h);
+    flex: none;
+    background: transparent;
+    border: none;
+    cursor: pointer;
+    color: var(--text-dim);
+    -webkit-tap-highlight-color: transparent;
+  }
+  .sheet-tab .grip {
+    position: absolute;
+    top: 8px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 40px;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--panel-border-strong);
+  }
+  .sheet-tab .tab-label {
+    display: flex;
+    align-items: baseline;
+    gap: 7px;
+    margin-top: 6px;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+  .sheet-tab .tab-label b { color: var(--neon-cyan); font-size: 11px; }
+
+  /* inside the sheet the panel drops its own glass — the sheet is the surface */
+  .left-sheet .sheet-body {
+    background: transparent;
+    border: none;
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    border-radius: 0;
+    padding-bottom: calc(12px + env(safe-area-inset-bottom));
+  }
+
+  /* detail (person / form / country) → sheet sliding up over the map */
+  .right-slot {
+    top: auto;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: auto;
+    max-height: min(86dvh, calc(100dvh - 56px));
+    z-index: 24;
+    padding-top: 12px;
+    padding-bottom: env(safe-area-inset-bottom);
+    border-radius: 18px 18px 0 0;
+    animation: sheet-up 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .right-slot::before {
+    content: "";
+    position: absolute;
+    top: 8px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 40px;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--panel-border-strong);
+    z-index: 1;
+  }
+  @keyframes sheet-up {
+    from { transform: translateY(100%); opacity: 0.6; }
+    to { transform: translateY(0); opacity: 1; }
+  }
 }
 </style>
