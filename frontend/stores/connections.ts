@@ -3,7 +3,12 @@ import { api } from "~/lib/api";
 import type { Connection } from "~/types";
 
 export const useConnectionsStore = defineStore("connections", {
-  state: () => ({ connections: [] as Connection[] }),
+  // state kept multi-line on purpose: a single-line `state: () => ({...}),`
+  // makes mlly's export scanner mis-read the next key as a phantom "getters"
+  // export, which Nuxt reports as a "Duplicated imports" build warning.
+  state: () => ({
+    connections: [] as Connection[],
+  }),
   getters: {
     forPerson: (s) => (personId: number) =>
       s.connections.filter((c) => c.from_person_id === personId || c.to_person_id === personId),

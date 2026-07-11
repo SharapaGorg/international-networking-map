@@ -3,7 +3,12 @@ import { api } from "~/lib/api";
 import type { Tag } from "~/types";
 
 export const useTagsStore = defineStore("tags", {
-  state: () => ({ tags: [] as Tag[] }),
+  // state kept multi-line on purpose: a single-line `state: () => ({...}),`
+  // makes mlly's export scanner mis-read the next key as a phantom "getters"
+  // export, which Nuxt reports as a "Duplicated imports" build warning.
+  state: () => ({
+    tags: [] as Tag[],
+  }),
   getters: {
     colorFor: (s) => (tagId: number | undefined) =>
       s.tags.find((t) => t.id === tagId)?.color || "#22d3ee",
