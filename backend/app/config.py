@@ -9,6 +9,7 @@ class Settings(BaseSettings):
     access_token_expire_minutes: int = 60 * 24 * 7  # 7 days
     nominatim_url: str = "https://nominatim.openstreetmap.org/search"
     upload_dir: str = "uploads"
+    max_avatar_bytes: int = 5 * 1024 * 1024  # 5 MiB
     cors_origins: list[str] = ["http://localhost:3000"]
 
 

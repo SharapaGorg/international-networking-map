@@ -13,6 +13,20 @@ from app.schemas import PersonIn, PersonOut, PersonUpdate
 
 router = APIRouter(prefix="/people", tags=["people"])
 
+_IMAGE_SIGNATURES = (
+    b"\x89PNG\r\n\x1a\n",  # png
+    b"\xff\xd8\xff",       # jpeg
+    b"GIF87a",
+    b"GIF89a",
+)
+
+
+def _looks_like_image(data: bytes) -> bool:
+    # trust the bytes, not the filename: a .png full of executable is still rejected
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return True
+    return any(data.startswith(sig) for sig in _IMAGE_SIGNATURES)
+
 
 def _owned_person(session: Session, person_id: int, user: User) -> Person:
     person = session.get(Person, person_id)
@@ -149,11 +163,12 @@ def update_person(
     for field in ("name", "birthday", "notes", "lat", "lng", "place_label"):
         if field in payload:
             setattr(person, field, payload[field])
-    if "contacts" in payload:
+    # explicit null (contacts: null) is a no-op, not a crash; send [] to clear
+    if payload.get("contacts") is not None:
         _set_contacts(session, person.id, data.contacts)
-    if "places" in payload:
+    if payload.get("places") is not None:
         _set_places(session, person.id, data.places)
-    if "tag_ids" in payload:
+    if payload.get("tag_ids") is not None:
         _set_tags(session, person.id, _valid_tag_ids(session, data.tag_ids, user))
     person.updated_at = datetime.now(timezone.utc)
     session.add(person)
@@ -193,11 +208,17 @@ def upload_avatar(
     ext = os.path.splitext(file.filename or "")[1].lower() or ".png"
     if ext not in {".png", ".jpg", ".jpeg", ".webp", ".gif"}:
         raise HTTPException(status_code=400, detail="Unsupported file type")
+    # read at most the cap + 1 byte so an oversized upload is rejected, not buffered whole
+    data = file.file.read(settings.max_avatar_bytes + 1)
+    if len(data) > settings.max_avatar_bytes:
+        raise HTTPException(status_code=413, detail="Avatar too large")
+    if not _looks_like_image(data):
+        raise HTTPException(status_code=400, detail="File is not a valid image")
     fname = f"{uuid.uuid4().hex}{ext}"
     os.makedirs(settings.upload_dir, exist_ok=True)
     dest = os.path.join(settings.upload_dir, fname)
     with open(dest, "wb") as out:
-        out.write(file.file.read())
+        out.write(data)
     person.avatar_path = f"/uploads/{fname}"
     session.add(person)
     session.commit()

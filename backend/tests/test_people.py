@@ -80,6 +80,17 @@ def test_delete_person_with_places(client, user_token, auth_headers):
     assert client.delete(f"/people/{pid}", headers=auth_headers(user_token)).status_code == 204
 
 
+def test_patch_explicit_null_is_noop(client, user_token, auth_headers):
+    # explicit null for list fields must not 500 — it's a no-op (send [] to clear)
+    pid = _mk(client, auth_headers, user_token).json()["id"]
+    r = client.patch(f"/people/{pid}",
+                     json={"contacts": None, "places": None, "tag_ids": None},
+                     headers=auth_headers(user_token))
+    assert r.status_code == 200
+    # the pre-existing contact from _mk survives, since null means "leave as-is"
+    assert len(r.json()["contacts"]) == 1
+
+
 def test_delete_person(client, user_token, auth_headers):
     pid = _mk(client, auth_headers, user_token).json()["id"]
     assert client.delete(f"/people/{pid}", headers=auth_headers(user_token)).status_code == 204
